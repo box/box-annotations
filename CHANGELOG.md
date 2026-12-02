@@ -1,3 +1,15 @@
+## <small>5.3.1-beta.10 (2026-12-02)</small>
+
+* chore: remove legacy reply editor orphaned by threaded annotation cleanup (#839) ([3b0f48f](https://github.com/box/box-annotations/commit/3b0f48f)), closes [#839](https://github.com/box/box-annotations/issues/839) [#823](https://github.com/box/box-annotations/issues/823)
+* chore: remove unused Cypress E2E suite (#842) ([654c123](https://github.com/box/box-annotations/commit/654c123)), closes [#842](https://github.com/box/box-annotations/issues/842) [#837](https://github.com/box/box-annotations/issues/837)
+* chore(deps): bump cross-spawn from 6.0.5 to 6.0.10 (#844) ([a4cba8a](https://github.com/box/box-annotations/commit/a4cba8a)), closes [#844](https://github.com/box/box-annotations/issues/844)
+* chore(deps): bump http-proxy-middleware from 2.0.10 to 2.0.12 (#845) ([45dbfd7](https://github.com/box/box-annotations/commit/45dbfd7)), closes [#845](https://github.com/box/box-annotations/issues/845)
+* chore(i18n): update translations (#841) ([a2ed48d](https://github.com/box/box-annotations/commit/a2ed48d)), closes [#841](https://github.com/box/box-annotations/issues/841)
+* ci: add GitHub Actions workflow (#825) ([8996c6b](https://github.com/box/box-annotations/commit/8996c6b)), closes [#825](https://github.com/box/box-annotations/issues/825)
+* ci: remove Travis CI (#837) ([b91856c](https://github.com/box/box-annotations/commit/b91856c)), closes [#837](https://github.com/box/box-annotations/issues/837)
+* ci: require GitHub Actions CI Status in Mergify (#831) ([b4f18e5](https://github.com/box/box-annotations/commit/b4f18e5)), closes [#831](https://github.com/box/box-annotations/issues/831)
+* test: target threaded popup in e2e helpers (#830) ([71c8d5a](https://github.com/box/box-annotations/commit/71c8d5a)), closes [#830](https://github.com/box/box-annotations/issues/830)
+
 ## <small>5.3.1-beta.9 (2026-11-13)</small>
 
 * fix: remove isThreadedAnnotation feature flag (#823) ([0564493](https://github.com/box/box-annotations/commit/0564493)), closes [#823](https://github.com/box/box-annotations/issues/823)
