@@ -8,7 +8,6 @@ import { Props } from '../common/BaseManager';
 import { TargetHighlight } from '../@types';
 
 type Options = BaseOptions & {
-    // The element whose text anchors the highlights; the layer itself follows referenceEl
     contentEl: HTMLElement;
 };
 
@@ -22,7 +21,6 @@ export default class HtmlHighlightManager extends HighlightManager {
         this.contentEl = contentEl;
     }
 
-    // A new resolver per render, since the layout may have changed since the last one
     createGetShapes(): GetShapes {
         const cache = new WeakMap<TargetHighlight, ReturnType<GetShapes>>();
 

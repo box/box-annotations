@@ -60,7 +60,6 @@ describe('DrawingSVG with uniform blur', () => {
     });
 
     test('should scale the y deviation so the blur is the same in pixels on both axes', () => {
-        // A long HTML page: 1% of the height would be about 1,058px of blur against 11.6px across
         setSize(1155, 105822);
 
         const { container } = render(

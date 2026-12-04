@@ -2,7 +2,6 @@ import { findTextRanges, getHighlightShapes, getScrollParent, getSelection } fro
 import { TargetHighlight } from '../../@types';
 import { TARGET_TYPE } from '../../constants';
 
-// jsdom has no layout: place each range by the data-top of its paragraph, and 10px right per character of offset
 const getRangeRect = (range: Range): DOMRect => {
     const top = Number((range.startContainer.parentElement?.closest('[data-top]') as HTMLElement)?.dataset.top);
     const left = 100 + range.startOffset * 10;
@@ -104,7 +103,6 @@ describe('html/htmlUtil', () => {
         });
 
         describe('with a repeated text', () => {
-            // Places the two "target" matches of the second paragraph by their start offset
             const mockMatchLayout = (layouts: Record<number, DOMRect[]>): void => {
                 const getRects = (range: Range): DOMRect[] => layouts[range.startOffset] ?? [];
                 const getBounds = (rects: DOMRect[]): DOMRect => {

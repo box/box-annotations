@@ -83,7 +83,6 @@ describe('HtmlAnnotator', () => {
         await flushPromises();
     };
 
-    // The created managers listen on the shared content element and document until destroyed
     const replaceManagers = (managers: Manager[]): void => {
         const created = annotator.managers;
         annotator.managers = new Set(managers);
@@ -115,7 +114,6 @@ describe('HtmlAnnotator', () => {
         scrollEl.appendChild(contentEl);
         document.body.append(scrollEl, pageOverlayEl);
         setOffsets(contentEl, { offsetHeight: 800, offsetLeft: 20, offsetTop: 10, offsetWidth: 600 });
-        // jsdom has no layout: the content's rect follows its offsets, and the overlay sits at the page origin
         jest.spyOn(contentEl, 'getBoundingClientRect').mockImplementation(
             () =>
                 ({
@@ -330,7 +328,6 @@ describe('HtmlAnnotator', () => {
         });
 
         test('should update positions and highlight shapes when only the content height changes', () => {
-            // An opened <details>, a late image or a rendered diagram makes the content taller at the same width
             setOffsets(contentEl, { offsetHeight: 1200 });
 
             triggerResize();
@@ -357,8 +354,6 @@ describe('HtmlAnnotator', () => {
         });
 
         test('should move the layers and find highlight shapes again when a window resize keeps the content size', () => {
-            // Fixed-width content centered in its scroller moves on a window resize but keeps its size, and a media
-            // query can re-wrap its text without resizing it
             setOffsets(contentEl, { offsetLeft: 120 });
 
             window.dispatchEvent(new window.Event('resize'));

@@ -13,10 +13,8 @@ import { Manager } from '../common/BaseManager';
 import { scrollToLocation } from '../utils/scroll';
 import './HtmlAnnotator.scss';
 
-// Marks the content element, so rules for the mode class reach only content this annotator owns
 const CONTENT_CLASS = 'ba-HtmlAnnotator-content';
 
-// Pixels per line for wheel events that report their delta in lines
 const WHEEL_LINE_HEIGHT = 16;
 
 // Annotations fetches still in flight. Kept outside the instance because hydrate() runs in the base constructor,
@@ -24,17 +22,9 @@ const WHEEL_LINE_HEIGHT = 16;
 const pendingFetches = new WeakMap<HtmlAnnotator, Promise<void>>();
 
 export type HtmlOptions = Options & {
-    // The content element, treated as page 1. The container is an overlay placed over the content's scroller, and the
-    // annotation UI renders there. Defaults to the container.
     contentEl?: HTMLElement;
 };
 
-/**
- * Annotates HTML content the host renders (Markdown previews), which re-wraps when the width
- * changes. Highlights are anchored on their text and drawings on the content box. The annotator only reads the
- * content's document (text, selection, input); its layers and popups always render in this page, so the content's
- * own CSS never reaches them.
- */
 export default class HtmlAnnotator extends BaseAnnotator {
     annotatedEl?: HTMLElement;
 
@@ -44,25 +34,20 @@ export default class HtmlAnnotator extends BaseAnnotator {
 
     contentWidth?: number;
 
-    // The content's document, captured at init; its window is always reached through it, never kept
     contentDocument?: Document;
 
     highlightListener?: HighlightListener;
 
     isDestroyed = false;
 
-    // The text moved without moving the content box: a scroller inside the content scrolled, or fonts loaded
     isContentScrollPending = false;
 
-    // The content box may have moved without changing size: a scroll, or a window resize
     isScrollPending = false;
 
-    // Clips the layers to the overlay; the popup portal stays outside it so popups near the edges are not cut off
     layersEl?: HTMLElement;
 
     managers: Set<Manager> = new Set();
 
-    // A placeholder in the layers box; the layers are inserted after it as siblings
     referenceEl?: HTMLElement;
 
     resizeObserver?: ResizeObserver;
@@ -74,7 +59,6 @@ export default class HtmlAnnotator extends BaseAnnotator {
     constructor(options: HtmlOptions) {
         super(options);
 
-        // Controls off: skip create; existing annotations still render.
         this.canCreate = options.showAnnotationsControls !== false;
         this.contentEl = options.contentEl;
 
@@ -108,7 +92,6 @@ export default class HtmlAnnotator extends BaseAnnotator {
 
     getContentSelection = (): ReturnType<typeof getSelection> => getSelection(this.annotatedEl);
 
-    // Relative to the layers box
     getContentBox(contentEl: HTMLElement): Partial<CSSStyleDeclaration> {
         const { height, left, top, width } = contentEl.getBoundingClientRect();
         const layersRect = this.layersEl?.getBoundingClientRect() ?? { left: 0, top: 0 };
@@ -189,24 +172,17 @@ export default class HtmlAnnotator extends BaseAnnotator {
         }
     };
 
-    // New font metrics move the text, often without resizing the content. Only positions and highlight shapes are
-    // updated: a full render would also reset the highlight creator, which clears a pending text selection.
     handleFontsLoaded = (): void => {
         this.isContentScrollPending = true;
         this.scheduleUpdate();
     };
 
-    // A window resize can move the content box without resizing it, such as fixed-width content centered in its
-    // scroller, or re-wrap its text through a media query, neither of which the content's ResizeObserver reports
     handleResize = (): void => {
         this.isContentScrollPending = true;
         this.isScrollPending = true;
         this.scheduleUpdate();
     };
 
-    // Captured on the content's document, since scrolls of elements do not bubble. A scroller around the content moves
-    // the content box; one inside it moves only the text. The capture also sees the scroll signalled on the layers box,
-    // which must not schedule again.
     handleScroll = ({ target }: { target: EventTarget | null }): void => {
         if (target === this.layersEl) {
             return;
@@ -220,10 +196,7 @@ export default class HtmlAnnotator extends BaseAnnotator {
         this.scheduleUpdate();
     };
 
-    // Over the overlay (while drawing, or over a highlight), the wheel would scroll what is under the overlay in this
-    // page instead of the content's scroller
     handleWheel = (event: WheelEvent): void => {
-        // Browsers zoom on a modified wheel, and deliver a trackpad pinch as a ctrlKey wheel
         if (event.ctrlKey || event.metaKey) {
             return;
         }
@@ -251,7 +224,6 @@ export default class HtmlAnnotator extends BaseAnnotator {
     };
 
     protected hydrate(): void {
-        // Redux dispatch method signature doesn't seem to like async actions
         const fetch = this.store.dispatch<any>(fetchAnnotationsAction()); // eslint-disable-line @typescript-eslint/no-explicit-any
 
         pendingFetches.set(
@@ -300,7 +272,6 @@ export default class HtmlAnnotator extends BaseAnnotator {
             });
         }
 
-        // The content's own window observes the content element's size changes
         this.resizeObserver = new view.ResizeObserver(this.scheduleUpdate);
         this.resizeObserver.observe(contentEl);
 
@@ -309,8 +280,6 @@ export default class HtmlAnnotator extends BaseAnnotator {
         this.layersEl?.addEventListener('wheel', this.handleWheel, { passive: false });
     }
 
-    // Lets the host construct the annotator, which starts the annotations fetch, before its content exists. Call before
-    // init; the content is read once, at the first init.
     public setContent({ container, contentEl }: { container: HTMLElement; contentEl?: HTMLElement }): void {
         this.container = container;
         this.contentEl = contentEl;
@@ -387,10 +356,6 @@ export default class HtmlAnnotator extends BaseAnnotator {
         }
     }
 
-    // Scroll and resize move, re-wrap or resize the content but do not change it, so only positions are updated: the
-    // layers follow the content box, and the highlight shapes, which are relative to that box, are found again when
-    // its size changes (re-wrap, an opened <details>, a late image), the window resizes, or a scroller inside it moves
-    // the text
     updatePositions = (): void => {
         const contentEl = this.annotatedEl;
         const isContentScrolled = this.isContentScrollPending;

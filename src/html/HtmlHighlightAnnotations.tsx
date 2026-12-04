@@ -44,8 +44,6 @@ export function HtmlHighlightList({ activeId, annotations, onSelect }: ListProps
     );
 }
 
-// The shared component still handles the staged highlight and popups. It gets no saved annotations, so its
-// canvases stay empty, and HtmlAnnotator.scss hides them so they are never sized to the content.
 const HtmlHighlightAnnotations = ({ activeAnnotationId, annotations, ...rest }: Props): JSX.Element => (
     <>
         <HtmlHighlightList

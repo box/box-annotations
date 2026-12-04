@@ -2,7 +2,6 @@ import { combineRects, getShapeRelativeToContainer } from '../highlight/highligh
 import { getShape, SelectionArg } from '../store/highlight/actions';
 import { Position, Rect, TargetHighlight } from '../@types';
 
-// Rendered HTML content is treated as a single page
 export const HTML_LOCATION = 1;
 
 type TextNodeOffset = {
@@ -41,10 +40,6 @@ const toRange = (nodes: TextNodeOffset[], start: number, end: number): Range | n
     return range;
 };
 
-/**
- * Finds every occurrence of text across the content's text nodes, in document order.
- * Text in excludeEl (the popup portal) is skipped.
- */
 export const findTextRanges = (contentEl: HTMLElement, text: string, excludeEl?: HTMLElement | null): Range[] => {
     if (!text) {
         return [];
@@ -66,18 +61,12 @@ export const findTextRanges = (contentEl: HTMLElement, text: string, excludeEl?:
     return ranges;
 };
 
-/**
- * Returns the shapes of a text-anchored highlight, relative to the content element as it is laid out now.
- * When the text appears more than once, the rendered match whose first shape is nearest the stored first shape wins.
- * Returns null when no rendered match is found, so the highlight renders nothing.
- */
 export const getHighlightShapes = (
     contentEl: HTMLElement,
     { shapes = [], text = '' }: TargetHighlight,
     excludeEl?: HTMLElement | null,
 ): Rect[] | null => {
     const contentShape = getShape(contentEl.getBoundingClientRect());
-    // Matches in hidden content have no client rects, so they have no shapes and are skipped
     const matches = findTextRanges(contentEl, text, excludeEl)
         .map(range =>
             combineRects(Array.from(range.getClientRects()).map(getShape)).map(rect => ({
@@ -97,9 +86,6 @@ export const getHighlightShapes = (
     return matches.reduce((best, matchShapes) => (getDistance(matchShapes) < getDistance(best) ? matchShapes : best));
 };
 
-/**
- * Returns the current selection when it lies inside the content element, with its text as the anchor.
- */
 export const getSelection = (contentEl?: HTMLElement | null): SelectionArg | null => {
     const selection = contentEl?.ownerDocument.getSelection();
 
@@ -122,9 +108,6 @@ export const getSelection = (contentEl?: HTMLElement | null): SelectionArg | nul
     };
 };
 
-/**
- * Returns the nearest ancestor that scrolls vertically, or null when the content scrolls with its window.
- */
 export const getScrollParent = (el: HTMLElement): HTMLElement | null => {
     const view = el.ownerDocument.defaultView ?? window;
 
@@ -137,9 +120,6 @@ export const getScrollParent = (el: HTMLElement): HTMLElement | null => {
     return null;
 };
 
-/**
- * Scrolls the content's window so the point at offsets (percentages of the content box) is centered.
- */
 export const scrollWindowToLocation = (contentEl: HTMLElement, { x, y }: Position): void => {
     const { defaultView, documentElement } = contentEl.ownerDocument;
     const { height, left, top, width } = contentEl.getBoundingClientRect();

@@ -16,8 +16,6 @@ type OwnProps = {
     location: number;
 };
 
-// Replaces stored shapes with shapes found from the highlight text in the current layout.
-// Highlights whose text is not found are left out.
 export const mapStateToProps = (state: AppState, { getShapes, location }: OwnProps): Props => {
     const props = mapHighlightStateToProps(state, { location });
 
