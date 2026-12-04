@@ -11,7 +11,7 @@ import { annotations as drawings } from '../../drawing/__mocks__/drawingData';
 import { HighlightCreatorManager, HighlightListener } from '../../highlight';
 import { annotations as regions } from '../../region/__mocks__/data';
 import { RegionCreationManager, RegionManager } from '../../region';
-import { fetchAnnotationsAction, getIsInitialized, getScale, Mode } from '../../store';
+import { fetchAnnotationsAction, getIsInitialized, Mode } from '../../store';
 import { getHighlightShapes, scrollWindowToLocation } from '../htmlUtil';
 import { Manager } from '../../common/BaseManager';
 import { scrollToLocation } from '../../utils/scroll';
@@ -412,7 +412,7 @@ describe('HtmlAnnotator', () => {
 
             expect(window.ResizeObserver).toHaveBeenCalledTimes(1);
             expect(annotator.highlightListener).toBeInstanceOf(HighlightListener);
-            expect(getScale(annotator.store.getState())).toBe(2);
+            expect(annotator.store.getState().options.scale).toBe(2);
         });
 
         test('should not initialize when destroyed before the fetch settles', async () => {
