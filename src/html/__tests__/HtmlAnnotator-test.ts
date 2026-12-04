@@ -246,6 +246,24 @@ describe('HtmlAnnotator', () => {
             expect(scrollEl.scrollBy).toHaveBeenCalledWith(3, 40);
         });
 
+        test('should scale page-mode wheel deltas by the scroller viewport dimensions', async () => {
+            await initAnnotator();
+            setOffsets(scrollEl, { clientHeight: 800, clientWidth: 600 });
+            scrollEl.scrollBy = jest.fn();
+            const event = new WheelEvent('wheel', {
+                bubbles: true,
+                cancelable: true,
+                deltaMode: WheelEvent.DOM_DELTA_PAGE,
+                deltaX: 1,
+                deltaY: 2,
+            });
+
+            annotator.referenceEl?.dispatchEvent(event);
+
+            expect(event.defaultPrevented).toBe(true);
+            expect(scrollEl.scrollBy).toHaveBeenCalledWith(600, 1600);
+        });
+
         test.each(['ctrlKey', 'metaKey'])('should leave a zoom wheel (%s) to the browser', async modifier => {
             await initAnnotator();
             scrollEl.scrollBy = jest.fn();

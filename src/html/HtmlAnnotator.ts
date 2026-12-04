@@ -228,13 +228,25 @@ export default class HtmlAnnotator extends BaseAnnotator {
             return;
         }
 
-        const scale = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE_HEIGHT : 1;
         const view = this.contentDocument?.defaultView;
 
         event.preventDefault();
 
         if (view && this.annotatedEl) {
-            (getScrollParent(this.annotatedEl) ?? view).scrollBy(event.deltaX * scale, event.deltaY * scale);
+            const scrollParent = getScrollParent(this.annotatedEl);
+            const scroller = scrollParent ?? view;
+            let scaleX = 1;
+            let scaleY = 1;
+
+            if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+                scaleX = WHEEL_LINE_HEIGHT;
+                scaleY = WHEEL_LINE_HEIGHT;
+            } else if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
+                scaleX = scrollParent ? scrollParent.clientWidth : view.innerWidth;
+                scaleY = scrollParent ? scrollParent.clientHeight : view.innerHeight;
+            }
+
+            scroller.scrollBy(event.deltaX * scaleX, event.deltaY * scaleY);
         }
     };
 
