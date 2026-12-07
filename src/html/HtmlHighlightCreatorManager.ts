@@ -1,7 +1,5 @@
 import HighlightCreatorManager from '../highlight/HighlightCreatorManager';
 
-// HighlightCreatorManager listens for mouseup on this page's document. The content may live in a frame document,
-// where the mouseup that ends a text selection fires instead.
 export default class HtmlHighlightCreatorManager extends HighlightCreatorManager {
     render(): void {
         super.render();

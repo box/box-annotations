@@ -4,8 +4,6 @@ type Options = BaseOptions & {
     ownerDocument: Document;
 };
 
-// HighlightListener listens for selectionchange on this page's document. The content may live in a frame document,
-// which fires its own selectionchange events.
 export default class HtmlHighlightListener extends HighlightListener {
     ownerDocument: Document;
 

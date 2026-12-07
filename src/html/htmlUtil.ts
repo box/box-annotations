@@ -129,7 +129,6 @@ export const getHighlightShapes = (
     return matches.reduce((best, matchShapes) => (getDistance(matchShapes) < getDistance(best) ? matchShapes : best));
 };
 
-// Where a frame document's client coordinates start in this page's client coordinates: inside the frame's border
 export const getFrameOffset = (ownerDocument: Document): Position => {
     const frameEl = ownerDocument === document ? null : ownerDocument.defaultView?.frameElement;
 

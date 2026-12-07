@@ -603,7 +603,6 @@ describe('HtmlAnnotator', () => {
             style: jest.fn(),
             updateShapes: jest.fn(),
         });
-        // The frame's own scroll fires at its document, as in browsers
         const scrollFrame = (target: EventTarget = frameWindow.document): void => {
             target.dispatchEvent(new frameWindow.Event('scroll'));
         };
@@ -742,7 +741,6 @@ describe('HtmlAnnotator', () => {
             scrollFrame();
             runAnimationFrame();
 
-            // Content rect in the frame (8, -42) + frame content origin (102, 52) - layers box (90, 40)
             expect(mockManager.style).toHaveBeenCalledWith({
                 height: '900px',
                 left: '20px',
