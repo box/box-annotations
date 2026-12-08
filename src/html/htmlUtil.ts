@@ -1,6 +1,6 @@
 import { combineRects, getShapeRelativeToContainer } from '../highlight/highlightUtil';
 import { getShape, SelectionArg } from '../store/highlight/actions';
-import { Position, Rect, TargetHighlight } from '../@types';
+import { Position, Rect, Shape, TargetHighlight } from '../@types';
 
 export const HTML_LOCATION = 1;
 
@@ -18,17 +18,35 @@ const getTextNodes = (contentEl: HTMLElement, excludeEl?: HTMLElement | null): T
     let node = walker.nextNode() as Text | null;
 
     while (node) {
-        nodes.push({ node, start });
-        start += node.data.length;
+        if (node.data.length) {
+            nodes.push({ node, start });
+            start += node.data.length;
+        }
         node = walker.nextNode() as Text | null;
     }
 
     return nodes;
 };
 
+const findNodeIndex = (nodes: TextNodeOffset[], isBefore: (node: TextNodeOffset) => boolean): number => {
+    let low = 0;
+    let high = nodes.length;
+
+    while (low < high) {
+        const mid = Math.floor((low + high) / 2);
+        if (isBefore(nodes[mid])) {
+            low = mid + 1;
+        } else {
+            high = mid;
+        }
+    }
+
+    return low;
+};
+
 const toRange = (nodes: TextNodeOffset[], start: number, end: number): Range | null => {
-    const startNode = nodes.find(({ node, start: s }) => start >= s && start < s + node.data.length);
-    const endNode = nodes.find(({ node, start: s }) => end > s && end <= s + node.data.length);
+    const startNode = nodes[findNodeIndex(nodes, ({ node, start: s }) => start >= s + node.data.length)];
+    const endNode = nodes[findNodeIndex(nodes, ({ node, start: s }) => end > s + node.data.length)];
 
     if (!startNode || !endNode) {
         return null;
@@ -40,13 +58,11 @@ const toRange = (nodes: TextNodeOffset[], start: number, end: number): Range | n
     return range;
 };
 
-export const findTextRanges = (contentEl: HTMLElement, text: string, excludeEl?: HTMLElement | null): Range[] => {
+const findRanges = (nodes: TextNodeOffset[], fullText: string, text: string): Range[] => {
     if (!text) {
         return [];
     }
 
-    const nodes = getTextNodes(contentEl, excludeEl);
-    const fullText = nodes.map(({ node }) => node.data).join('');
     const ranges: Range[] = [];
     let index = fullText.indexOf(text);
 
@@ -61,13 +77,40 @@ export const findTextRanges = (contentEl: HTMLElement, text: string, excludeEl?:
     return ranges;
 };
 
+export const findTextRanges = (contentEl: HTMLElement, text: string, excludeEl?: HTMLElement | null): Range[] => {
+    const nodes = getTextNodes(contentEl, excludeEl);
+    return findRanges(nodes, nodes.map(({ node }) => node.data).join(''), text);
+};
+
+export type HighlightSnapshot = {
+    contentShape: Shape;
+    fullText: string;
+    nodes: TextNodeOffset[];
+};
+
+export const createHighlightSnapshot = (contentEl: HTMLElement, excludeEl?: HTMLElement | null): HighlightSnapshot => {
+    const nodes = getTextNodes(contentEl, excludeEl);
+
+    return {
+        contentShape: getShape(contentEl.getBoundingClientRect()),
+        fullText: nodes.map(({ node }) => node.data).join(''),
+        nodes,
+    };
+};
+
 export const getHighlightShapes = (
     contentEl: HTMLElement,
     { shapes = [], text = '' }: TargetHighlight,
     excludeEl?: HTMLElement | null,
+    snapshot: HighlightSnapshot = createHighlightSnapshot(contentEl, excludeEl),
 ): Rect[] | null => {
-    const contentShape = getShape(contentEl.getBoundingClientRect());
-    const matches = findTextRanges(contentEl, text, excludeEl)
+    const { contentShape, fullText, nodes } = snapshot;
+
+    if (!contentShape.width || !contentShape.height) {
+        return null;
+    }
+
+    const matches = findRanges(nodes, fullText, text)
         .map(range =>
             combineRects(Array.from(range.getClientRects()).map(getShape)).map(rect => ({
                 ...getShapeRelativeToContainer(rect, contentShape),
@@ -111,7 +154,11 @@ export const getSelection = (contentEl?: HTMLElement | null): SelectionArg | nul
 export const getScrollParent = (el: HTMLElement): HTMLElement | null => {
     const view = el.ownerDocument.defaultView ?? window;
 
-    for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+    for (
+        let parent = el.parentElement;
+        parent && parent !== el.ownerDocument.documentElement;
+        parent = parent.parentElement
+    ) {
         if (/auto|scroll|overlay/.test(view.getComputedStyle(parent).overflowY)) {
             return parent;
         }

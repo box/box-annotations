@@ -1,4 +1,10 @@
-import { findTextRanges, getHighlightShapes, getScrollParent, getSelection } from '../htmlUtil';
+import {
+    createHighlightSnapshot,
+    findTextRanges,
+    getHighlightShapes,
+    getScrollParent,
+    getSelection,
+} from '../htmlUtil';
 import { TargetHighlight } from '../../@types';
 import { TARGET_TYPE } from '../../constants';
 
@@ -77,6 +83,28 @@ describe('html/htmlUtil', () => {
             expect(getHighlightShapes(contentEl, getTarget({ text: 'Hello world' }), getPortal())).toEqual([
                 { height: 2, type: 'rect', width: 20, x: 10, y: 10 },
             ]);
+        });
+
+        test('should return null when the content element has no size', () => {
+            jest.spyOn(contentEl, 'getBoundingClientRect').mockReturnValue({
+                height: 0,
+                left: 0,
+                top: 0,
+                width: 0,
+            } as DOMRect);
+
+            expect(getHighlightShapes(contentEl, getTarget({ text: 'Hello world' }), getPortal())).toBeNull();
+        });
+
+        test('should reuse a snapshot instead of walking the content again', () => {
+            const snapshot = createHighlightSnapshot(contentEl, getPortal());
+            const createTreeWalker = jest.spyOn(document, 'createTreeWalker');
+
+            expect(getHighlightShapes(contentEl, getTarget({ text: 'Hello world' }), getPortal(), snapshot)).toEqual([
+                { height: 2, type: 'rect', width: 20, x: 10, y: 10 },
+            ]);
+            expect(createTreeWalker).not.toHaveBeenCalled();
+            createTreeWalker.mockRestore();
         });
 
         test('should pick the match nearest the stored first shape', () => {
@@ -220,6 +248,13 @@ describe('html/htmlUtil', () => {
 
             expect(getScrollParent(contentEl)).toBe(scrollEl);
             scrollEl.remove();
+        });
+
+        test('should not treat the document element as a scroll parent', () => {
+            document.documentElement.style.overflowY = 'auto';
+
+            expect(getScrollParent(contentEl)).toBeNull();
+            document.documentElement.style.overflowY = '';
         });
 
         test('should return null when no ancestor scrolls', () => {

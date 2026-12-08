@@ -16,16 +16,33 @@ type OwnProps = {
     location: number;
 };
 
+const cache = new WeakMap<GetShapes, { input: AnnotationHighlight[]; output: AnnotationHighlight[] }>();
+
+const mapAnnotations = (input: AnnotationHighlight[], getShapes: GetShapes): AnnotationHighlight[] => {
+    const cached = cache.get(getShapes);
+
+    if (cached && cached.input.length === input.length && cached.input.every((item, index) => item === input[index])) {
+        return cached.output;
+    }
+
+    const output: AnnotationHighlight[] = [];
+
+    input.forEach(annotation => {
+        const shapes = getShapes(annotation.target);
+        if (shapes) {
+            output.push({ ...annotation, target: { ...annotation.target, shapes } });
+        }
+    });
+
+    cache.set(getShapes, { input, output });
+
+    return output;
+};
+
 export const mapStateToProps = (state: AppState, { getShapes, location }: OwnProps): Props => {
     const props = mapHighlightStateToProps(state, { location });
 
-    return {
-        ...props,
-        annotations: props.annotations.reduce<AnnotationHighlight[]>((annotations, annotation) => {
-            const shapes = getShapes(annotation.target);
-            return shapes ? [...annotations, { ...annotation, target: { ...annotation.target, shapes } }] : annotations;
-        }, []),
-    };
+    return { ...props, annotations: mapAnnotations(props.annotations, getShapes) };
 };
 
 export default connect(mapStateToProps, mapDispatchToProps)(withProviders(HtmlHighlightAnnotations));

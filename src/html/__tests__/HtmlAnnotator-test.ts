@@ -11,7 +11,7 @@ import { annotations as drawings } from '../../drawing/__mocks__/drawingData';
 import { HighlightCreatorManager, HighlightListener } from '../../highlight';
 import { annotations as regions } from '../../region/__mocks__/data';
 import { RegionCreationManager, RegionManager } from '../../region';
-import { fetchAnnotationsAction, getIsInitialized, Mode } from '../../store';
+import { fetchAnnotationsAction, getIsInitialized, Mode, toggleAnnotationModeAction } from '../../store';
 import { getHighlightShapes, scrollWindowToLocation } from '../htmlUtil';
 import { Manager } from '../../common/BaseManager';
 import { scrollToLocation } from '../../utils/scroll';
@@ -260,6 +260,37 @@ describe('HtmlAnnotator', () => {
 
             expect(event.defaultPrevented).toBe(true);
             expect(scrollEl.scrollBy).toHaveBeenCalledWith(600, 1600);
+        });
+
+        test('should leave the wheel alone when the content is gone', async () => {
+            await initAnnotator();
+            scrollEl.scrollBy = jest.fn();
+            annotator.annotatedEl = undefined;
+            const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 40 });
+
+            annotator.referenceEl?.dispatchEvent(event);
+
+            expect(event.defaultPrevented).toBe(false);
+        });
+
+        test('should stop forwarding the wheel after destroy', async () => {
+            await initAnnotator();
+            const { layersEl } = annotator;
+            scrollEl.scrollBy = jest.fn();
+            const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 40 });
+
+            annotator.destroy();
+            layersEl?.dispatchEvent(event);
+
+            expect(event.defaultPrevented).toBe(false);
+            expect(scrollEl.scrollBy).not.toHaveBeenCalled();
+        });
+
+        test('should apply the current mode class when initialized', async () => {
+            annotator.store.dispatch(toggleAnnotationModeAction(Mode.HIGHLIGHT));
+            await initAnnotator();
+
+            expect(contentEl.classList.contains('ba-is-create--highlight')).toBe(true);
         });
 
         test.each(['ctrlKey', 'metaKey'])('should leave a zoom wheel (%s) to the browser', async modifier => {

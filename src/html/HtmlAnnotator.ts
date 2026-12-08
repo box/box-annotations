@@ -7,7 +7,14 @@ import { centerDrawing, isDrawing } from '../drawing';
 import { centerHighlight, HighlightCreatorManager, HighlightListener, isHighlight } from '../highlight';
 import { centerRegion, isRegion, RegionCreationManager, RegionManager } from '../region';
 import { Event } from '../@types';
-import { fetchAnnotationsAction, getAnnotation, getFileId, getIsCurrentFileVersion, Mode } from '../store';
+import {
+    fetchAnnotationsAction,
+    getAnnotation,
+    getAnnotationMode,
+    getFileId,
+    getIsCurrentFileVersion,
+    Mode,
+} from '../store';
 import { getHighlightShapes, getScrollParent, getSelection, HTML_LOCATION, scrollWindowToLocation } from './htmlUtil';
 import { Manager } from '../common/BaseManager';
 import { scrollToLocation } from '../utils/scroll';
@@ -81,6 +88,7 @@ export default class HtmlAnnotator extends BaseAnnotator {
         this.highlightListener?.destroy();
         this.managers.forEach(manager => manager.destroy());
         this.managers.clear();
+        this.layersEl?.removeEventListener('wheel', this.handleWheel);
         this.layersEl?.remove();
 
         super.destroy();
@@ -203,9 +211,9 @@ export default class HtmlAnnotator extends BaseAnnotator {
 
         const view = this.contentDocument?.defaultView;
 
-        event.preventDefault();
-
         if (view && this.annotatedEl) {
+            event.preventDefault();
+
             const scrollParent = getScrollParent(this.annotatedEl);
             const scroller = scrollParent ?? view;
             let scaleX = 1;
@@ -263,6 +271,7 @@ export default class HtmlAnnotator extends BaseAnnotator {
         const { ownerDocument } = contentEl;
         this.contentDocument = ownerDocument;
         contentEl.classList.add(CONTENT_CLASS);
+        this.handleChangeMode({ mode: getAnnotationMode(this.store.getState()) });
         ownerDocument.fonts?.addEventListener('loadingdone', this.handleFontsLoaded);
 
         if (this.canCreate) {

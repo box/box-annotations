@@ -31,5 +31,18 @@ describe('html/HtmlHighlightContainer', () => {
             expect(getShapes).toHaveBeenCalledTimes(2);
             expect(props.annotations).toEqual([{ ...found, target: { ...found.target, shapes } }]);
         });
+
+        test('should return the same annotations while the state annotations and resolver are unchanged', () => {
+            const getShapes = jest.fn(() => shapes);
+            const state = getState();
+
+            const first = mapStateToProps(state, { getShapes, location: 1 });
+            const second = mapStateToProps({ ...state }, { getShapes, location: 1 });
+            const third = mapStateToProps(state, { getShapes: jest.fn(() => shapes), location: 1 });
+
+            expect(second.annotations).toBe(first.annotations);
+            expect(getShapes).toHaveBeenCalledTimes(2);
+            expect(third.annotations).not.toBe(first.annotations);
+        });
     });
 });

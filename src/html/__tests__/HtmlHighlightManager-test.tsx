@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { createIntl } from 'react-intl';
 import HtmlHighlightManager from '../HtmlHighlightManager';
 import { createStore } from '../../store';
-import { getHighlightShapes } from '../htmlUtil';
+import { createHighlightSnapshot, getHighlightShapes } from '../htmlUtil';
 import { target } from '../../highlight/__mocks__/data';
 
 jest.mock('react-dom/client', () => ({
@@ -17,6 +17,7 @@ jest.mock('react-dom', () => ({
     flushSync: jest.fn((callback: () => void) => callback()),
 }));
 jest.mock('../htmlUtil', () => ({
+    createHighlightSnapshot: jest.fn().mockReturnValue({ contentShape: {}, fullText: '', nodes: [] }),
     getHighlightShapes: jest.fn().mockReturnValue([]),
 }));
 
@@ -32,6 +33,7 @@ describe('html/HtmlHighlightManager', () => {
     const getRenderedProps = (call: number): Record<string, unknown> => getRender().mock.calls[call][0].props;
 
     beforeEach(() => {
+        jest.clearAllMocks();
         parentEl.appendChild(referenceEl);
     });
 
@@ -48,7 +50,22 @@ describe('html/HtmlHighlightManager', () => {
         getShapes(target);
 
         expect(getHighlightShapes).toHaveBeenCalledTimes(1);
-        expect(getHighlightShapes).toHaveBeenCalledWith(contentEl, target, popupPortalEl);
+        expect(getHighlightShapes).toHaveBeenCalledWith(
+            contentEl,
+            target,
+            popupPortalEl,
+            (createHighlightSnapshot as jest.Mock).mock.results[0].value,
+        );
+    });
+
+    test('should walk the content once for all targets of a shape resolver', () => {
+        const getShapes = getManager().createGetShapes();
+
+        getShapes(target);
+        getShapes({ ...target });
+
+        expect(createHighlightSnapshot).toHaveBeenCalledTimes(1);
+        expect(getHighlightShapes).toHaveBeenCalledTimes(2);
     });
 
     test('should pass a new shape resolver on every render so a new layout is picked up', () => {

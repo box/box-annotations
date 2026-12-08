@@ -3,7 +3,7 @@ import * as ReactDOM from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import HighlightManager, { Options as BaseOptions } from '../highlight/HighlightManager';
 import HtmlHighlightContainer, { GetShapes } from './HtmlHighlightContainer';
-import { getHighlightShapes } from './htmlUtil';
+import { createHighlightSnapshot, getHighlightShapes, HighlightSnapshot } from './htmlUtil';
 import { Props } from '../common/BaseManager';
 import { TargetHighlight } from '../@types';
 
@@ -23,10 +23,12 @@ export default class HtmlHighlightManager extends HighlightManager {
 
     createGetShapes(): GetShapes {
         const cache = new WeakMap<TargetHighlight, ReturnType<GetShapes>>();
+        let snapshot: HighlightSnapshot | undefined;
 
         return target => {
             if (!cache.has(target)) {
-                cache.set(target, getHighlightShapes(this.contentEl, target, this.popupPortalEl));
+                snapshot = snapshot ?? createHighlightSnapshot(this.contentEl, this.popupPortalEl);
+                cache.set(target, getHighlightShapes(this.contentEl, target, this.popupPortalEl, snapshot));
             }
             return cache.get(target) ?? null;
         };
