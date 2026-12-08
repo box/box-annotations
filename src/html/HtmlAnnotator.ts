@@ -98,6 +98,9 @@ export default class HtmlAnnotator extends BaseAnnotator {
         this.contentDocument?.removeEventListener('scroll', this.handleScroll, { capture: true });
         this.contentDocument?.fonts?.removeEventListener('loadingdone', this.handleFontsLoaded);
         this.contentDocument?.removeEventListener('mousedown', this.handleFrameMouseDown);
+        if (this.contentDocument && this.contentDocument !== document) {
+            document.removeEventListener('scroll', this.handleScroll, true);
+        }
         this.annotatedEl?.classList.remove(CONTENT_CLASS);
         this.highlightListener?.destroy();
         this.managers.forEach(manager => manager.destroy());
@@ -312,6 +315,7 @@ export default class HtmlAnnotator extends BaseAnnotator {
         // In this document, DeselectListener already handles mousedown, and skips it inside popups
         if (ownerDocument !== document) {
             ownerDocument.addEventListener('mousedown', this.handleFrameMouseDown);
+            document.addEventListener('scroll', this.handleScroll, { capture: true, passive: true });
         }
     }
 
