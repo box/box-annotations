@@ -781,7 +781,6 @@ describe('HtmlAnnotator', () => {
         });
 
         test('should signal a scroll on the layers box after finding highlight shapes again on a content height change', async () => {
-            // An open popup points at a highlight target; opening a <details> above it moves the target, not the frame
             await initAnnotator();
             replaceManagers([mockManager, highlightManager]);
             const onLayersScroll = jest.fn(() => expect(highlightManager.updateShapes).toHaveBeenCalled());
