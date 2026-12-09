@@ -817,6 +817,29 @@ describe('HtmlAnnotator', () => {
             expect(window.requestAnimationFrame).toHaveBeenCalledTimes(1);
         });
 
+        test('should realign the layers on host window resize and stop after destroy', async () => {
+            await initAnnotator();
+            replaceManagers([mockManager]);
+            jest.spyOn(iframe, 'getBoundingClientRect').mockReturnValue({ left: 120, top: 60 } as DOMRect);
+            jest.clearAllMocks();
+
+            window.dispatchEvent(new window.Event('resize'));
+            runAnimationFrame();
+
+            expect(mockManager.style).toHaveBeenCalledWith({
+                height: '900px',
+                left: '128px',
+                top: '18px',
+                width: '600px',
+            });
+
+            jest.clearAllMocks();
+            annotator.destroy();
+            window.dispatchEvent(new window.Event('resize'));
+
+            expect(window.requestAnimationFrame).not.toHaveBeenCalled();
+        });
+
         test('should clear the active annotation on mousedown in the frame', async () => {
             await initAnnotator();
             jest.spyOn(annotator.store, 'dispatch');
@@ -895,6 +918,23 @@ describe('HtmlAnnotator', () => {
             scrollFrame();
 
             expect(layersEl?.isConnected).toBe(false);
+            expect(annotator.store.dispatch).not.toHaveBeenCalledWith(setActiveAnnotationIdAction(null));
+            expect(window.requestAnimationFrame).not.toHaveBeenCalled();
+        });
+
+        test('should not attach listeners when destroyed from the initialized event', async () => {
+            annotator.addListener(Event.ANNOTATIONS_INITIALIZED, () => annotator.destroy());
+
+            await initAnnotator();
+            jest.clearAllMocks();
+            jest.spyOn(annotator.store, 'dispatch');
+
+            frameBody.dispatchEvent(new frameWindow.MouseEvent('mousedown', { bubbles: true }));
+            scrollFrame();
+            window.dispatchEvent(new window.Event('resize'));
+
+            expect(annotator.isDestroyed).toBe(true);
+            expect(annotator.contentDocument).toBeUndefined();
             expect(annotator.store.dispatch).not.toHaveBeenCalledWith(setActiveAnnotationIdAction(null));
             expect(window.requestAnimationFrame).not.toHaveBeenCalled();
         });

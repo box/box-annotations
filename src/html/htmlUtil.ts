@@ -137,7 +137,11 @@ export const getFrameOffset = (ownerDocument: Document): Position => {
     }
 
     const { left, top } = frameEl.getBoundingClientRect();
-    return { x: left + frameEl.clientLeft, y: top + frameEl.clientTop };
+    const { paddingLeft, paddingTop } = (frameEl.ownerDocument.defaultView ?? window).getComputedStyle(frameEl);
+    return {
+        x: left + frameEl.clientLeft + (parseFloat(paddingLeft) || 0),
+        y: top + frameEl.clientTop + (parseFloat(paddingTop) || 0),
+    };
 };
 
 const offsetRect = ({ height, left, top, width }: DOMRect, { x, y }: Position): DOMRect =>

@@ -100,6 +100,7 @@ export default class HtmlAnnotator extends BaseAnnotator {
         this.contentDocument?.removeEventListener('mousedown', this.handleFrameMouseDown);
         if (this.contentDocument && this.contentDocument !== document) {
             document.removeEventListener('scroll', this.handleScroll, true);
+            window.removeEventListener('resize', this.handleResize);
         }
         this.annotatedEl?.classList.remove(CONTENT_CLASS);
         this.highlightListener?.destroy();
@@ -284,6 +285,10 @@ export default class HtmlAnnotator extends BaseAnnotator {
 
         super.init(scale, rotation);
 
+        if (this.isDestroyed) {
+            return;
+        }
+
         const contentEl = this.annotatedEl;
         const view = contentEl?.ownerDocument.defaultView;
 
@@ -316,6 +321,7 @@ export default class HtmlAnnotator extends BaseAnnotator {
         if (ownerDocument !== document) {
             ownerDocument.addEventListener('mousedown', this.handleFrameMouseDown);
             document.addEventListener('scroll', this.handleScroll, { capture: true, passive: true });
+            window.addEventListener('resize', this.handleResize);
         }
     }
 

@@ -1,6 +1,7 @@
 import {
     createHighlightSnapshot,
     findTextRanges,
+    getFrameOffset,
     getHighlightShapes,
     getScrollParent,
     getSelection,
@@ -283,6 +284,16 @@ describe('html/htmlUtil', () => {
 
             expect(ranges.map(range => range.toString())).toEqual(['Hello world']);
             expect(ranges[0].startContainer.ownerDocument).toBe(frameDocument);
+        });
+
+        test('should include iframe border and padding in the frame offset', () => {
+            jest.spyOn(iframe, 'getBoundingClientRect').mockReturnValue({ left: 50, top: 70 } as DOMRect);
+            Object.defineProperty(iframe, 'clientLeft', { value: 2 });
+            Object.defineProperty(iframe, 'clientTop', { value: 4 });
+            iframe.style.paddingLeft = '12px';
+            iframe.style.paddingTop = '8px';
+
+            expect(getFrameOffset(frameDocument)).toEqual({ x: 64, y: 82 });
         });
 
         test('should read the selection of the iframe document, shifted into page coordinates', () => {
