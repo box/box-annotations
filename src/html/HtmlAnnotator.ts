@@ -1,10 +1,12 @@
 import BaseAnnotator, { ANNOTATION_CLASSES, Options } from '../common/BaseAnnotator';
 import DeselectManager from '../common/DeselectManager';
 import HtmlDrawingManager from './HtmlDrawingManager';
+import HtmlHighlightCreatorManager from './HtmlHighlightCreatorManager';
+import HtmlHighlightListener from './HtmlHighlightListener';
 import HtmlHighlightManager from './HtmlHighlightManager';
 import PopupManager from '../popup/PopupManager';
 import { centerDrawing, isDrawing } from '../drawing';
-import { centerHighlight, HighlightCreatorManager, HighlightListener, isHighlight } from '../highlight';
+import { centerHighlight, isHighlight } from '../highlight';
 import { centerRegion, isRegion, RegionCreationManager, RegionManager } from '../region';
 import { Event } from '../@types';
 import {
@@ -14,8 +16,16 @@ import {
     getFileId,
     getIsCurrentFileVersion,
     Mode,
+    setActiveAnnotationIdAction,
 } from '../store';
-import { getHighlightShapes, getScrollParent, getSelection, HTML_LOCATION, scrollWindowToLocation } from './htmlUtil';
+import {
+    getFrameOffset,
+    getHighlightShapes,
+    getScrollParent,
+    getSelection,
+    HTML_LOCATION,
+    scrollWindowToLocation,
+} from './htmlUtil';
 import { Manager } from '../common/BaseManager';
 import { scrollToLocation } from '../utils/scroll';
 import './HtmlAnnotator.scss';
@@ -41,9 +51,12 @@ export default class HtmlAnnotator extends BaseAnnotator {
 
     contentWidth?: number;
 
+    // The content's document, captured at init. Its frame can navigate away, even cross-origin; the frame's window
+    // object then throws on access, while this Document stays safe to touch and its defaultView becomes null. So the
+    // window is always reached through it, never kept.
     contentDocument?: Document;
 
-    highlightListener?: HighlightListener;
+    highlightListener?: HtmlHighlightListener;
 
     isDestroyed = false;
 
@@ -84,6 +97,11 @@ export default class HtmlAnnotator extends BaseAnnotator {
         this.contentDocument?.defaultView?.removeEventListener('resize', this.handleResize);
         this.contentDocument?.removeEventListener('scroll', this.handleScroll, { capture: true });
         this.contentDocument?.fonts?.removeEventListener('loadingdone', this.handleFontsLoaded);
+        this.contentDocument?.removeEventListener('mousedown', this.handleFrameMouseDown);
+        if (this.contentDocument && this.contentDocument !== document) {
+            document.removeEventListener('scroll', this.handleScroll, true);
+            window.removeEventListener('resize', this.handleResize);
+        }
         this.annotatedEl?.classList.remove(CONTENT_CLASS);
         this.highlightListener?.destroy();
         this.managers.forEach(manager => manager.destroy());
@@ -102,12 +120,13 @@ export default class HtmlAnnotator extends BaseAnnotator {
 
     getContentBox(contentEl: HTMLElement): Partial<CSSStyleDeclaration> {
         const { height, left, top, width } = contentEl.getBoundingClientRect();
+        const { x, y } = getFrameOffset(contentEl.ownerDocument);
         const layersRect = this.layersEl?.getBoundingClientRect() ?? { left: 0, top: 0 };
 
         return {
             height: `${height}px`,
-            left: `${left - layersRect.left}px`,
-            top: `${top - layersRect.top}px`,
+            left: `${left + x - layersRect.left}px`,
+            top: `${top + y - layersRect.top}px`,
             width: `${width}px`,
         };
     }
@@ -136,7 +155,7 @@ export default class HtmlAnnotator extends BaseAnnotator {
         if (this.canCreate) {
             this.managers.add(new RegionCreationManager(options));
             this.managers.add(
-                new HighlightCreatorManager({
+                new HtmlHighlightCreatorManager({
                     getSelection: this.getContentSelection,
                     referenceEl: contentEl,
                     store: this.store,
@@ -189,6 +208,11 @@ export default class HtmlAnnotator extends BaseAnnotator {
         this.isContentScrollPending = true;
         this.isScrollPending = true;
         this.scheduleUpdate();
+    };
+
+    // Mousedown in the frame does not reach this page's document, where DeselectListener listens
+    handleFrameMouseDown = (): void => {
+        this.store.dispatch(setActiveAnnotationIdAction(null));
     };
 
     handleScroll = ({ target }: { target: EventTarget | null }): void => {
@@ -261,6 +285,10 @@ export default class HtmlAnnotator extends BaseAnnotator {
 
         super.init(scale, rotation);
 
+        if (this.isDestroyed) {
+            return;
+        }
+
         const contentEl = this.annotatedEl;
         const view = contentEl?.ownerDocument.defaultView;
 
@@ -275,8 +303,9 @@ export default class HtmlAnnotator extends BaseAnnotator {
         ownerDocument.fonts?.addEventListener('loadingdone', this.handleFontsLoaded);
 
         if (this.canCreate) {
-            this.highlightListener = new HighlightListener({
+            this.highlightListener = new HtmlHighlightListener({
                 getSelection: this.getContentSelection,
+                ownerDocument,
                 store: this.store,
             });
         }
@@ -287,6 +316,13 @@ export default class HtmlAnnotator extends BaseAnnotator {
         view.addEventListener('resize', this.handleResize);
         ownerDocument.addEventListener('scroll', this.handleScroll, { capture: true, passive: true });
         this.layersEl?.addEventListener('wheel', this.handleWheel, { passive: false });
+
+        // In this document, DeselectListener already handles mousedown, and skips it inside popups
+        if (ownerDocument !== document) {
+            ownerDocument.addEventListener('mousedown', this.handleFrameMouseDown);
+            document.addEventListener('scroll', this.handleScroll, { capture: true, passive: true });
+            window.addEventListener('resize', this.handleResize);
+        }
     }
 
     public setContent({ container, contentEl }: { container: HTMLElement; contentEl?: HTMLElement }): void {
@@ -397,8 +433,8 @@ export default class HtmlAnnotator extends BaseAnnotator {
             }
         });
 
-        // Popper re-places open popups on scroll of their reference's scroll parents, which include the layers box but
-        // not the content's scroller. Signalled after a move too, since the highlight targets popups point at moved.
+        // Popper re-places open popups on scroll of their reference's scroll parents in this page, which include the
+        // layers box but not the frame. Signalled after a move too, since the highlight targets popups point at moved.
         this.layersEl?.dispatchEvent(new window.Event('scroll'));
     };
 }
