@@ -1,3 +1,10 @@
+## <small>5.3.1-beta.11 (2026-12-14)</small>
+
+* feat(html): annotate HTML content in frames (#828) ([ffb5a61](https://github.com/box/box-annotations/commit/ffb5a61)), closes [#828](https://github.com/box/box-annotations/issues/828)
+* feat(html): annotate XplatMarkdown content (#827) ([49ed5f3](https://github.com/box/box-annotations/commit/49ed5f3)), closes [#827](https://github.com/box/box-annotations/issues/827)
+* chore(deps): bump terser from 5.46.2 to 5.51.4 (#847) ([41b2860](https://github.com/box/box-annotations/commit/41b2860)), closes [#847](https://github.com/box/box-annotations/issues/847)
+* chore(deps): bump webpack-dev-middleware from 7.4.5 to 7.4.6 (#846) ([727e3d2](https://github.com/box/box-annotations/commit/727e3d2)), closes [#846](https://github.com/box/box-annotations/issues/846)
+
 ## <small>5.3.1-beta.10 (2026-12-02)</small>
 
 * chore: remove legacy reply editor orphaned by threaded annotation cleanup (#839) ([3b0f48f](https://github.com/box/box-annotations/commit/3b0f48f)), closes [#839](https://github.com/box/box-annotations/issues/839) [#823](https://github.com/box/box-annotations/issues/823)
