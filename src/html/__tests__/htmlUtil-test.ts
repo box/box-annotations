@@ -109,6 +109,27 @@ describe('html/htmlUtil', () => {
             createTreeWalker.mockRestore();
         });
 
+        test('should return the same shapes when a snapshot is reused after scrolling', () => {
+            const target = getTarget({ text: 'Hello world' });
+            const snapshot = createHighlightSnapshot(contentEl, getPortal());
+            const before = getHighlightShapes(contentEl, target, getPortal(), snapshot);
+            const scrollDelta = -500;
+
+            contentEl.querySelectorAll<HTMLElement>('[data-top]').forEach(el => {
+                el.dataset.top = String(Number(el.dataset.top) + scrollDelta);
+            });
+            jest.spyOn(contentEl, 'getBoundingClientRect').mockReturnValue({
+                height: 1000,
+                left: 0,
+                top: scrollDelta,
+                width: 1000,
+                x: 0,
+                y: scrollDelta,
+            } as DOMRect);
+
+            expect(getHighlightShapes(contentEl, target, getPortal(), snapshot)).toEqual(before);
+        });
+
         test('should pick the match nearest the stored first shape', () => {
             const target = getTarget({ shapes: [{ height: 2, type: 'rect', width: 20, x: 16, y: 45 }], text: 'world' });
 

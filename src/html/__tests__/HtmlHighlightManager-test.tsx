@@ -17,7 +17,7 @@ jest.mock('react-dom', () => ({
     flushSync: jest.fn((callback: () => void) => callback()),
 }));
 jest.mock('../htmlUtil', () => ({
-    createHighlightSnapshot: jest.fn().mockReturnValue({ contentShape: {}, fullText: '', nodes: [] }),
+    createHighlightSnapshot: jest.fn().mockReturnValue({ fullText: '', nodes: [] }),
     getHighlightShapes: jest.fn().mockReturnValue([]),
 }));
 
