@@ -1,3 +1,7 @@
+## <small>5.3.1-beta.12 (2026-12-18)</small>
+
+* fix(html): measure content shape fresh when creating highlight shapes (#851) ([017e88b](https://github.com/box/box-annotations/commit/017e88b)), closes [#851](https://github.com/box/box-annotations/issues/851)
+
 ## <small>5.3.1-beta.11 (2026-12-14)</small>
 
 * feat(html): annotate HTML content in frames (#828) ([ffb5a61](https://github.com/box/box-annotations/commit/ffb5a61)), closes [#828](https://github.com/box/box-annotations/issues/828)
