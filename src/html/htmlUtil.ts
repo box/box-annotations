@@ -135,8 +135,70 @@ const PROMOTE_SHAPE_TOLERANCE_PX = 8;
 const isFiniteIn = (value: unknown, min: number, max: number): value is number =>
     typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 
-const getElement = (node: Node): Element | null =>
-    node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+// The text nodes that contribute visible characters to the range, so every fragment is checked, not only its ends
+const getSelectedTextNodes = (range: Range): Text[] => {
+    const { commonAncestorContainer: root, endContainer, endOffset, startContainer, startOffset } = range;
+    const candidates: Text[] = [];
+
+    if (root.nodeType === Node.TEXT_NODE) {
+        candidates.push(root as Text);
+    } else {
+        const walker = root.ownerDocument?.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+
+        for (let node = walker?.nextNode(); node; node = walker?.nextNode()) {
+            if (range.intersectsNode(node)) {
+                candidates.push(node as Text);
+            }
+        }
+    }
+
+    return candidates.filter(node => {
+        const from = node === startContainer ? startOffset : 0;
+        const to = node === endContainer ? endOffset : node.data.length;
+
+        return !!node.data.slice(from, to).trim();
+    });
+};
+
+// display: contents generates no box, so checkVisibility reports false for it even when its text is painted
+const getBoxElement = (el: Element, view: Window): Element | null => {
+    let current: Element | null = el;
+
+    while (current && view.getComputedStyle(current).display === 'contents') {
+        current = current.parentElement;
+    }
+
+    return current;
+};
+
+const isElementPainted = (el: Element, view: Window): boolean => {
+    const boxEl = getBoxElement(el, view);
+
+    if (!boxEl) {
+        return false;
+    }
+
+    if (
+        typeof boxEl.checkVisibility === 'function' &&
+        !boxEl.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+    ) {
+        return false;
+    }
+
+    const { visibility } = view.getComputedStyle(el);
+
+    if (visibility === 'hidden' || visibility === 'collapse') {
+        return false;
+    }
+
+    for (let current: Element | null = el; current; current = current.parentElement) {
+        if (parseFloat(view.getComputedStyle(current).opacity) === 0) {
+            return false;
+        }
+    }
+
+    return true;
+};
 
 // A range is only promotable when its text is actually painted: not visibility hidden, not inside a transparent
 // ancestor (e.g. an inactive stacked slide), and, where the browser can hit test, not covered by another element.
@@ -148,51 +210,24 @@ const isRangeVisible = (range: Range, firstRect: Shape, excludeEl?: HTMLElement 
         return false;
     }
 
-    const isPainted = [range.startContainer, range.endContainer].every(node => {
-        const el = getElement(node);
+    const textNodes = getSelectedTextNodes(range);
+    const elements = new Set(textNodes.map(node => node.parentElement));
 
-        if (!el) {
-            return false;
-        }
-
-        if (
-            typeof el.checkVisibility === 'function' &&
-            !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
-        ) {
-            return false;
-        }
-
-        const { visibility } = view.getComputedStyle(el);
-
-        if (visibility === 'hidden' || visibility === 'collapse') {
-            return false;
-        }
-
-        for (let current: Element | null = el; current; current = current.parentElement) {
-            if (parseFloat(view.getComputedStyle(current).opacity) === 0) {
-                return false;
-            }
-        }
-
-        return true;
-    });
-
-    if (!isPainted) {
+    if (!textNodes.length || !Array.from(elements).every(el => !!el && isElementPainted(el, view))) {
         return false;
     }
 
-    const owner = getElement(range.commonAncestorContainer);
     const hit =
         typeof doc.elementFromPoint === 'function'
             ? doc.elementFromPoint(firstRect.x + firstRect.width / 2, firstRect.y + firstRect.height / 2)
             : null;
 
-    // Ignore the popup, click-through layers and anything unrelated to the range's own subtree
-    if (!hit || !owner || excludeEl?.contains(hit) || view.getComputedStyle(hit).pointerEvents === 'none') {
+    // Ignore the popup and click-through layers; anything else at that point must render some of the selected text
+    if (!hit || excludeEl?.contains(hit) || view.getComputedStyle(hit).pointerEvents === 'none') {
         return true;
     }
 
-    return hit.contains(owner) || owner.contains(hit);
+    return textNodes.some(node => hit.contains(node));
 };
 
 export const getPromotionShapes = (

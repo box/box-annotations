@@ -438,6 +438,62 @@ describe('html/htmlUtil', () => {
 
             expect(getPromotionShapes(contentEl, getRequest(), getPortal())).toBeNull();
         });
+
+        describe('painted text', () => {
+            const withHit = (hit: Element | null, run: () => void): void => {
+                document.elementFromPoint = jest.fn().mockReturnValue(hit);
+
+                try {
+                    run();
+                } finally {
+                    delete (document as Partial<Document>).elementFromPoint;
+                }
+            };
+
+            test('should return null when a fragment between visible endpoints is transparent', () => {
+                (contentEl.querySelector('b') as HTMLElement).style.opacity = '0';
+
+                expect(getPromotionShapes(contentEl, getRequest(), getPortal())).toBeNull();
+            });
+
+            test('should accept text under a display: contents parent that has no box of its own', () => {
+                const { checkVisibility } = Element.prototype;
+                // Like browsers: an element that generates no box is reported as not visible
+                Element.prototype.checkVisibility = function check(this: Element) {
+                    return window.getComputedStyle(this).display !== 'contents';
+                };
+                (contentEl.querySelector('b') as HTMLElement).style.display = 'contents';
+
+                try {
+                    expect(getPromotionShapes(contentEl, getRequest({ text: 'beta' }), getPortal())).not.toBeNull();
+                } finally {
+                    if (checkVisibility) {
+                        Element.prototype.checkVisibility = checkVisibility;
+                    } else {
+                        delete (Element.prototype as Partial<Element>).checkVisibility;
+                    }
+                }
+            });
+
+            test('should return null when a descendant without the selected text covers it', () => {
+                const paragraph = contentEl.querySelector('p') as HTMLElement;
+                const cover = document.createElement('span');
+                paragraph.appendChild(cover);
+
+                withHit(cover, () => {
+                    expect(getPromotionShapes(contentEl, getRequest(), getPortal())).toBeNull();
+                });
+            });
+
+            test.each([
+                ['an element that renders part of the selection', 'b'],
+                ['the element that holds the selection', 'p'],
+            ])('should accept a hit on %s', (name, selector) => {
+                withHit(contentEl.querySelector(selector), () => {
+                    expect(getPromotionShapes(contentEl, getRequest(), getPortal())).not.toBeNull();
+                });
+            });
+        });
     });
 
     describe('getSelection()', () => {

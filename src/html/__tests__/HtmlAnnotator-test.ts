@@ -22,6 +22,7 @@ import {
     Mode,
     setStagedAction,
     setActiveAnnotationIdAction,
+    setStatusAction,
     toggleAnnotationModeAction,
 } from '../../store';
 import { getHighlightShapes, getPromotionShapes, scrollWindowToLocation } from '../htmlUtil';
@@ -615,6 +616,17 @@ describe('HtmlAnnotator', () => {
 
             expect(annotator.promoteSelection(request)).toBe(false);
             expect(annotator.store.dispatch).not.toHaveBeenCalled();
+        });
+
+        test('should promote again after a new selection cleared the promoted draft', async () => {
+            await setup();
+            annotator.promoteSelection(request);
+            // A new selection drops the staged item and returns the creator to init, as HighlightAnnotations does
+            annotator.store.dispatch(setStagedAction(null));
+            annotator.store.dispatch(setStatusAction(CreatorStatus.init));
+
+            expect(annotator.promoteSelection(request)).toBe(true);
+            expect(getCreatorStaged(annotator.store.getState())).toEqual({ location: 1, shapes, text: 'Hello world' });
         });
 
         test('should not replace an existing draft', async () => {
