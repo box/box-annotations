@@ -1,6 +1,6 @@
 import { combineRects, getShapeRelativeToContainer } from '../highlight/highlightUtil';
 import { getShape, SelectionArg } from '../store/highlight/actions';
-import { Position, Rect, Shape, TargetHighlight } from '../@types';
+import { Position, Rect, TargetHighlight } from '../@types';
 
 export const HTML_LOCATION = 1;
 
@@ -83,7 +83,6 @@ export const findTextRanges = (contentEl: HTMLElement, text: string, excludeEl?:
 };
 
 export type HighlightSnapshot = {
-    contentShape: Shape;
     fullText: string;
     nodes: TextNodeOffset[];
 };
@@ -92,7 +91,6 @@ export const createHighlightSnapshot = (contentEl: HTMLElement, excludeEl?: HTML
     const nodes = getTextNodes(contentEl, excludeEl);
 
     return {
-        contentShape: getShape(contentEl.getBoundingClientRect()),
         fullText: nodes.map(({ node }) => node.data).join(''),
         nodes,
     };
@@ -104,7 +102,8 @@ export const getHighlightShapes = (
     excludeEl?: HTMLElement | null,
     snapshot: HighlightSnapshot = createHighlightSnapshot(contentEl, excludeEl),
 ): Rect[] | null => {
-    const { contentShape, fullText, nodes } = snapshot;
+    const { fullText, nodes } = snapshot;
+    const contentShape = getShape(contentEl.getBoundingClientRect());
 
     if (!contentShape.width || !contentShape.height) {
         return null;
