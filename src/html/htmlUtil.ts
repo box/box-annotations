@@ -188,7 +188,12 @@ const isElementPainted = (el: Element, view: Window): boolean => {
     }
 
     for (let current: Element | null = el; current; current = current.parentElement) {
-        if (parseFloat(view.getComputedStyle(current).opacity) === 0) {
+        const style = view.getComputedStyle(current);
+
+        if (
+            parseFloat(style.opacity) === 0 ||
+            (style.display !== 'contents' && style.getPropertyValue('content-visibility') === 'hidden')
+        ) {
             return false;
         }
     }

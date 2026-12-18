@@ -510,6 +510,50 @@ describe('html/htmlUtil', () => {
                 });
             });
 
+            describe('with skipped contents', () => {
+                const withContentVisibility = (el: Element, value: string, run: () => void): void => {
+                    const getComputedStyle = window.getComputedStyle.bind(window);
+                    jest.spyOn(window, 'getComputedStyle').mockImplementation(target => {
+                        const style = getComputedStyle(target);
+
+                        if (target === el) {
+                            const getPropertyValue = style.getPropertyValue.bind(style);
+                            jest.spyOn(style, 'getPropertyValue').mockImplementation(name =>
+                                name === 'content-visibility' ? value : getPropertyValue(name),
+                            );
+                        }
+
+                        return style;
+                    });
+                    run();
+                };
+
+                test('should return null when a fragment between visible endpoints has skipped contents', () => {
+                    const middle = contentEl.querySelector('b') as HTMLElement;
+
+                    withContentVisibility(middle, 'hidden', () => {
+                        expect(getPromotionShapes(contentEl, getRequest(), getPortal())).toBeNull();
+                    });
+                });
+
+                test('should accept contents that are not skipped', () => {
+                    const middle = contentEl.querySelector('b') as HTMLElement;
+
+                    withContentVisibility(middle, 'auto', () => {
+                        expect(getPromotionShapes(contentEl, getRequest(), getPortal())).not.toBeNull();
+                    });
+                });
+
+                test('should ignore content-visibility on a display: contents element', () => {
+                    const middle = contentEl.querySelector('b') as HTMLElement;
+                    middle.style.display = 'contents';
+
+                    withContentVisibility(middle, 'hidden', () => {
+                        expect(getPromotionShapes(contentEl, getRequest(), getPortal())).not.toBeNull();
+                    });
+                });
+            });
+
             test('should return null when a descendant without the selected text covers it', () => {
                 const paragraph = contentEl.querySelector('p') as HTMLElement;
                 const cover = document.createElement('span');
