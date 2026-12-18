@@ -259,8 +259,7 @@ describe('html/htmlUtil', () => {
         });
 
         test.each([
-            ['duplicate text', { text: 'delta' }],
-            ['duplicate text in the portal when it is not excluded', { text: 'Alpha betagamma' }],
+            ['repeated text at another position', { text: 'delta' }],
             ['missing text', { text: 'nothing' }],
             ['empty text', { text: '' }],
             ['blank text', { text: '   ' }],
@@ -274,10 +273,9 @@ describe('html/htmlUtil', () => {
             ['mismatched position', { shape: { ...shape, x: 40 } }],
             ['mismatched size', { shape: { ...shape, height: 10 } }],
         ])('should return null for %s', (name, overrides) => {
-            const excludeEl = name.includes('not excluded') ? null : getPortal();
             const request = getRequest(overrides);
 
-            expect(getPromotionShapes(contentEl, request as never, excludeEl)).toBeNull();
+            expect(getPromotionShapes(contentEl, request as never, getPortal())).toBeNull();
         });
 
         test('should use the first non-empty rect', () => {
@@ -300,6 +298,93 @@ describe('html/htmlUtil', () => {
             (contentEl.querySelector('p') as HTMLElement).style.visibility = 'hidden';
 
             expect(getPromotionShapes(contentEl, getRequest(), getPortal())).toBeNull();
+        });
+
+        describe('repeated text', () => {
+            const repeated = { height: 2, width: 20, x: 10, y: 30 };
+
+            test.each([
+                ['first', 10],
+                ['second', 16],
+            ])('should promote the %s occurrence the position identifies', (name, x) => {
+                expect(
+                    getPromotionShapes(contentEl, { shape: { ...repeated, x }, text: 'delta' }, getPortal()),
+                ).toEqual([{ ...repeated, type: 'rect', x }]);
+            });
+
+            test('should measure the position against the fresh content rect', () => {
+                jest.spyOn(contentEl, 'getBoundingClientRect').mockReturnValue({
+                    height: 1000,
+                    left: 60,
+                    top: 0,
+                    width: 1000,
+                    x: 60,
+                    y: 0,
+                } as DOMRect);
+
+                expect(
+                    getPromotionShapes(contentEl, { shape: { ...repeated, x: 16 }, text: 'delta' }, getPortal()),
+                ).toBeNull();
+                expect(
+                    getPromotionShapes(contentEl, { shape: { ...repeated, x: 4 }, text: 'delta' }, getPortal()),
+                ).toEqual([{ ...repeated, type: 'rect', x: 4 }]);
+            });
+
+            test('should return null when the position matches neither occurrence', () => {
+                expect(
+                    getPromotionShapes(contentEl, { shape: { ...repeated, x: 13 }, text: 'delta' }, getPortal()),
+                ).toBeNull();
+            });
+
+            test('should return null when two occurrences share the position', () => {
+                contentEl.innerHTML = '<p data-top="300">delta</p><p data-top="300">delta</p>';
+
+                expect(getPromotionShapes(contentEl, { shape: repeated, text: 'delta' }, getPortal())).toBeNull();
+            });
+
+            test('should return null when a transparent slide stacks a duplicate at the same position', () => {
+                contentEl.innerHTML = `
+                    <div style="opacity: 1"><p data-top="300">delta</p></div>
+                    <div style="opacity: 0"><p data-top="300">delta</p></div>
+                `;
+
+                expect(getPromotionShapes(contentEl, { shape: repeated, text: 'delta' }, getPortal())).toBeNull();
+            });
+
+            test('should return null when the matching occurrence is the transparent one', () => {
+                contentEl.innerHTML = `
+                    <div style="opacity: 1"><p data-top="500">delta</p></div>
+                    <div style="opacity: 0"><p data-top="300">delta</p></div>
+                `;
+
+                expect(getPromotionShapes(contentEl, { shape: repeated, text: 'delta' }, getPortal())).toBeNull();
+            });
+
+            test('should return every rect of a wrapped occurrence and no other', () => {
+                const getRect = (left: number, top: number, width: number): DOMRect =>
+                    ({
+                        bottom: top + 20,
+                        height: 20,
+                        left,
+                        right: left + width,
+                        top,
+                        width,
+                        x: left,
+                        y: top,
+                    }) as DOMRect;
+                jest.spyOn(Range.prototype, 'getClientRects').mockImplementation(function getClientRects(this: Range) {
+                    return (this.startOffset === 6
+                        ? [getRect(160, 300, 200), getRect(0, 320, 100)]
+                        : [getRect(900, 700, 50)]) as unknown as DOMRectList;
+                });
+
+                expect(
+                    getPromotionShapes(contentEl, { shape: { ...repeated, x: 16 }, text: 'delta' }, getPortal()),
+                ).toEqual([
+                    { height: 2, type: 'rect', width: 20, x: 16, y: 30 },
+                    { height: 2, type: 'rect', width: 10, x: 0, y: 32 },
+                ]);
+            });
         });
 
         describe('stacked slides', () => {

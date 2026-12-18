@@ -222,37 +222,36 @@ export const getPromotionShapes = (
     }
 
     const { fullText, nodes } = createHighlightSnapshot(contentEl, excludeEl);
-    const index = fullText.indexOf(text);
+    const isPositionMatch = (rect: Shape): boolean => {
+        const actual = getShapeRelativeToContainer(rect, contentShape);
 
-    if (index === -1 || fullText.indexOf(text, index + 1) !== -1) {
+        return (
+            Math.abs(actual.x - shape.x) * (contentShape.width / 100) <= PROMOTE_SHAPE_TOLERANCE_PX &&
+            Math.abs(actual.width - shape.width) * (contentShape.width / 100) <= PROMOTE_SHAPE_TOLERANCE_PX &&
+            Math.abs(actual.y - shape.y) * (contentShape.height / 100) <= PROMOTE_SHAPE_TOLERANCE_PX &&
+            Math.abs(actual.height - shape.height) * (contentShape.height / 100) <= PROMOTE_SHAPE_TOLERANCE_PX
+        );
+    };
+    let match: { first: Shape; range: Range; rects: Shape[] } | null = null;
+
+    for (let index = fullText.indexOf(text); index !== -1; index = fullText.indexOf(text, index + 1)) {
+        const range = toRange(nodes, index, index + text.length);
+        const rects = range ? Array.from(range.getClientRects(), getShape) : [];
+        const first = rects.find(rect => rect.width && rect.height);
+
+        if (range && first && isPositionMatch(first) && range.toString() === text) {
+            if (match) {
+                return null;
+            }
+            match = { first, range, rects };
+        }
+    }
+
+    if (!match || !isRangeVisible(match.range, match.first, excludeEl)) {
         return null;
     }
 
-    const range = toRange(nodes, index, index + text.length);
-
-    if (!range || range.toString() !== text) {
-        return null;
-    }
-
-    const rects = Array.from(range.getClientRects(), getShape);
-    const first = rects.find(rect => rect.width && rect.height);
-
-    if (!first || !isRangeVisible(range, first, excludeEl)) {
-        return null;
-    }
-
-    const actual = getShapeRelativeToContainer(first, contentShape);
-    const isMatch =
-        Math.abs(actual.x - shape.x) * (contentShape.width / 100) <= PROMOTE_SHAPE_TOLERANCE_PX &&
-        Math.abs(actual.width - shape.width) * (contentShape.width / 100) <= PROMOTE_SHAPE_TOLERANCE_PX &&
-        Math.abs(actual.y - shape.y) * (contentShape.height / 100) <= PROMOTE_SHAPE_TOLERANCE_PX &&
-        Math.abs(actual.height - shape.height) * (contentShape.height / 100) <= PROMOTE_SHAPE_TOLERANCE_PX;
-
-    if (!isMatch) {
-        return null;
-    }
-
-    const shapes = combineRects(rects).map(rect => ({
+    const shapes = combineRects(match.rects).map(rect => ({
         ...getShapeRelativeToContainer(rect, contentShape),
         type: 'rect' as const,
     }));
