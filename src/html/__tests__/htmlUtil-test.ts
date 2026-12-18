@@ -456,16 +456,19 @@ describe('html/htmlUtil', () => {
                 expect(getPromotionShapes(contentEl, getRequest(), getPortal())).toBeNull();
             });
 
-            test('should accept text under a display: contents parent that has no box of its own', () => {
+            const withCheckVisibility = (run: () => void): void => {
                 const { checkVisibility } = Element.prototype;
-                // Like browsers: an element that generates no box is reported as not visible
-                Element.prototype.checkVisibility = function check(this: Element) {
-                    return window.getComputedStyle(this).display !== 'contents';
+                Element.prototype.checkVisibility = function check(this: Element, options?: CheckVisibilityOptions) {
+                    const style = window.getComputedStyle(this);
+                    return (
+                        style.display !== 'contents' &&
+                        !(options?.checkVisibilityCSS && style.visibility === 'hidden') &&
+                        !(options?.checkOpacity && parseFloat(style.opacity) === 0)
+                    );
                 };
-                (contentEl.querySelector('b') as HTMLElement).style.display = 'contents';
 
                 try {
-                    expect(getPromotionShapes(contentEl, getRequest({ text: 'beta' }), getPortal())).not.toBeNull();
+                    run();
                 } finally {
                     if (checkVisibility) {
                         Element.prototype.checkVisibility = checkVisibility;
@@ -473,6 +476,38 @@ describe('html/htmlUtil', () => {
                         delete (Element.prototype as Partial<Element>).checkVisibility;
                     }
                 }
+            };
+
+            test('should accept text under a display: contents parent that has no box of its own', () => {
+                (contentEl.querySelector('b') as HTMLElement).style.display = 'contents';
+
+                withCheckVisibility(() => {
+                    expect(getPromotionShapes(contentEl, getRequest({ text: 'beta' }), getPortal())).not.toBeNull();
+                });
+            });
+
+            test('should accept display: contents text that is visible inside a hidden box', () => {
+                (contentEl.querySelector('p') as HTMLElement).style.visibility = 'hidden';
+                Object.assign((contentEl.querySelector('b') as HTMLElement).style, {
+                    display: 'contents',
+                    visibility: 'visible',
+                });
+
+                withCheckVisibility(() => {
+                    expect(getPromotionShapes(contentEl, getRequest({ text: 'beta' }), getPortal())).not.toBeNull();
+                });
+            });
+
+            test.each([
+                ['hidden', { visibility: 'hidden' }],
+                ['transparent', { opacity: '0' }],
+            ])('should return null for display: contents text inside a %s box', (name, style) => {
+                Object.assign((contentEl.querySelector('p') as HTMLElement).style, style);
+                (contentEl.querySelector('b') as HTMLElement).style.display = 'contents';
+
+                withCheckVisibility(() => {
+                    expect(getPromotionShapes(contentEl, getRequest({ text: 'beta' }), getPortal())).toBeNull();
+                });
             });
 
             test('should return null when a descendant without the selected text covers it', () => {

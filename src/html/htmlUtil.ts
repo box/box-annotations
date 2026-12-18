@@ -177,10 +177,7 @@ const isElementPainted = (el: Element, view: Window): boolean => {
         return false;
     }
 
-    if (
-        typeof boxEl.checkVisibility === 'function' &&
-        !boxEl.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
-    ) {
+    if (typeof boxEl.checkVisibility === 'function' && !boxEl.checkVisibility({ checkOpacity: true })) {
         return false;
     }
 
