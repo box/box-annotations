@@ -621,7 +621,6 @@ describe('HtmlAnnotator', () => {
         test('should promote again after a new selection cleared the promoted draft', async () => {
             await setup();
             annotator.promoteSelection(request);
-            // A new selection drops the staged item and returns the creator to init, as HighlightAnnotations does
             annotator.store.dispatch(setStagedAction(null));
             annotator.store.dispatch(setStatusAction(CreatorStatus.init));
 

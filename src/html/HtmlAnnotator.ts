@@ -406,7 +406,6 @@ export default class HtmlAnnotator extends BaseAnnotator {
             !contentEl ||
             !contentEl.ownerDocument.defaultView ||
             !Array.from(this.managers).some(manager => manager instanceof HtmlHighlightManager) ||
-            // A promotion flag left behind once a new selection cleared the draft must not block a retry
             getCreatorStaged(state) ||
             getCreatorStatus(state) !== CreatorStatus.init
         ) {

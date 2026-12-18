@@ -135,7 +135,6 @@ const PROMOTE_SHAPE_TOLERANCE_PX = 8;
 const isFiniteIn = (value: unknown, min: number, max: number): value is number =>
     typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 
-// The text nodes that contribute visible characters to the range, so every fragment is checked, not only its ends
 const getSelectedTextNodes = (range: Range): Text[] => {
     const { commonAncestorContainer: root, endContainer, endOffset, startContainer, startOffset } = range;
     const candidates: Text[] = [];
@@ -200,8 +199,6 @@ const isElementPainted = (el: Element, view: Window): boolean => {
     return true;
 };
 
-// A range is only promotable when its text is actually painted: not visibility hidden, not inside a transparent
-// ancestor (e.g. an inactive stacked slide), and, where the browser can hit test, not covered by another element.
 const isRangeVisible = (range: Range, firstRect: Shape, excludeEl?: HTMLElement | null): boolean => {
     const doc = range.startContainer.ownerDocument;
     const view = doc?.defaultView;
@@ -222,7 +219,6 @@ const isRangeVisible = (range: Range, firstRect: Shape, excludeEl?: HTMLElement 
             ? doc.elementFromPoint(firstRect.x + firstRect.width / 2, firstRect.y + firstRect.height / 2)
             : null;
 
-    // Ignore the popup and click-through layers; anything else at that point must render some of the selected text
     if (!hit || excludeEl?.contains(hit) || view.getComputedStyle(hit).pointerEvents === 'none') {
         return true;
     }
