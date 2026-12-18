@@ -56,6 +56,15 @@ describe('html/HtmlHighlightAnnotations', () => {
         );
     });
 
+    test('should use the toolbar promoter for selections even when the flag is off', () => {
+        renderAnnotations({ isBlueprintToolbarEnabled: false });
+
+        expect(HighlightAnnotations).toHaveBeenCalledWith(
+            expect.objectContaining({ isBlueprintToolbarEnabled: true }),
+            expect.anything(),
+        );
+    });
+
     test('should mark the active highlight', () => {
         const { container } = renderAnnotations({ activeAnnotationId: 'anno_2' });
 

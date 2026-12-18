@@ -51,7 +51,12 @@ const HtmlHighlightAnnotations = ({ activeAnnotationId, annotations, ...rest }: 
             annotations={annotations}
             onSelect={rest.setActiveAnnotationId}
         />
-        <HighlightAnnotations {...rest} activeAnnotationId={activeAnnotationId} annotations={[]} />
+        <HighlightAnnotations
+            {...rest}
+            activeAnnotationId={activeAnnotationId}
+            annotations={[]}
+            isBlueprintToolbarEnabled
+        />
     </>
 );
 

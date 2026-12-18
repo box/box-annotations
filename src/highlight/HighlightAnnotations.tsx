@@ -4,8 +4,9 @@ import HighlightCanvas from './HighlightCanvas';
 import HighlightList from './HighlightList';
 import HighlightSvg from './HighlightSvg';
 import HighlightTarget from './HighlightTarget';
+import PopupHighlight from '../components/Popups/PopupHighlight';
 import PopupHighlightError from '../components/Popups/PopupHighlightError';
-import PopupHighlightPromoter from '../components/Popups/PopupHighlightPromoter';
+import PopupHighlightV2 from '../components/Popups/PopupHighlightV2';
 import { AnnotationHighlight } from '../@types';
 import { CreateArg } from './actions';
 import { CreatorItemHighlight, CreatorStatus, SelectionArg, SelectionItem } from '../store';
@@ -134,14 +135,10 @@ const HighlightAnnotations = (props: Props): JSX.Element => {
                 !selection.hasError &&
                 (() => {
                     const popupShape = selection.popupRect || getBoundingRect(selection.rects);
+                    const Promoter = isBlueprintToolbarEnabled ? PopupHighlightV2 : PopupHighlight;
                     const popup = (
                         <div className="ba-HighlightAnnotations-popup">
-                            <PopupHighlightPromoter
-                                isBlueprintToolbarEnabled={isBlueprintToolbarEnabled}
-                                onCancel={handleCancel}
-                                onSubmit={handlePromote}
-                                shape={popupShape}
-                            />
+                            <Promoter onCancel={handleCancel} onSubmit={handlePromote} shape={popupShape} />
                         </div>
                     );
                     return rotation && popupPortalEl ? ReactDOM.createPortal(popup, popupPortalEl) : popup;

@@ -60,18 +60,15 @@ describe('HtmlAnnotator.showHighlightPopup', () => {
         container.remove();
     });
 
-    test.each([
-        ['the PDF button', {}, false],
-        ['the toolbar', { features: { blueprintMigrationControlsBar: true } }, true],
-    ])('should show %s before init, scoped to .ba, without staging', (name, options, isToolbar) => {
-        const annotator = getAnnotator(options);
+    test('should show the toolbar promoter without a flag before init, scoped to .ba, without staging', () => {
+        const annotator = getAnnotator();
         const onSubmit = jest.fn();
         show(annotator, { onSubmit });
 
         const button = screen.getByTestId('ba-PopupHighlight-button');
         expect(button).toHaveTextContent('Highlight and Comment');
         expect(container.querySelector('.ba .ba-Popup')).toBeInTheDocument();
-        expect(!!screen.queryByRole('toolbar')).toBe(isToolbar);
+        expect(screen.getByRole('toolbar')).toBeInTheDocument();
         expect(container.querySelectorAll('button')).toHaveLength(1);
         expect(getCreatorStaged(annotator.store.getState())).toBeNull();
         expect(getIsPromoting(annotator.store.getState())).toBe(false);
