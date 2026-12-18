@@ -57,6 +57,30 @@ describe('PopupHighlight', () => {
         });
     });
 
+    describe('options', () => {
+        test('should place the popup below the selection by default', () => {
+            expect(getWrapper().find(PopupBase).prop('options')).toMatchObject({ placement: 'bottom' });
+        });
+
+        test('should place the popup above the selection when asked', () => {
+            expect(getWrapper({ placement: 'top' }).find(PopupBase).prop('options')).toMatchObject({
+                placement: 'top',
+            });
+        });
+
+        test('should ignore Enter outside the popup when submitOnEnter is off', () => {
+            const onSubmit = jest.fn();
+            const wrapper = getWrapper({ onSubmit, submitOnEnter: false });
+
+            act(() => {
+                document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+            });
+            wrapper.update();
+
+            expect(onSubmit).not.toBeCalled();
+        });
+    });
+
     describe('mouse events', () => {
         test('should call onClick', () => {
             const onSubmit = jest.fn();

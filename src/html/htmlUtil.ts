@@ -1,6 +1,6 @@
 import { combineRects, getShapeRelativeToContainer } from '../highlight/highlightUtil';
 import { getShape, SelectionArg } from '../store/highlight/actions';
-import { Position, Rect, TargetHighlight } from '../@types';
+import { Position, Rect, Shape, TargetHighlight } from '../@types';
 
 export const HTML_LOCATION = 1;
 
@@ -126,6 +126,138 @@ export const getHighlightShapes = (
     const getDistance = ([{ x, y }]: Rect[]): number => Math.hypot(x - storedX, y - storedY);
 
     return matches.reduce((best, matchShapes) => (getDistance(matchShapes) < getDistance(best) ? matchShapes : best));
+};
+
+export const MAX_PROMOTE_TEXT_LENGTH = 4096;
+
+const PROMOTE_SHAPE_TOLERANCE_PX = 8;
+
+const isFiniteIn = (value: unknown, min: number, max: number): value is number =>
+    typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+
+const getElement = (node: Node): Element | null =>
+    node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+
+// A range is only promotable when its text is actually painted: not visibility hidden, not inside a transparent
+// ancestor (e.g. an inactive stacked slide), and, where the browser can hit test, not covered by another element.
+const isRangeVisible = (range: Range, firstRect: Shape, excludeEl?: HTMLElement | null): boolean => {
+    const doc = range.startContainer.ownerDocument;
+    const view = doc?.defaultView;
+
+    if (!doc || !view) {
+        return false;
+    }
+
+    const isPainted = [range.startContainer, range.endContainer].every(node => {
+        const el = getElement(node);
+
+        if (!el) {
+            return false;
+        }
+
+        if (
+            typeof el.checkVisibility === 'function' &&
+            !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+        ) {
+            return false;
+        }
+
+        const { visibility } = view.getComputedStyle(el);
+
+        if (visibility === 'hidden' || visibility === 'collapse') {
+            return false;
+        }
+
+        for (let current: Element | null = el; current; current = current.parentElement) {
+            if (parseFloat(view.getComputedStyle(current).opacity) === 0) {
+                return false;
+            }
+        }
+
+        return true;
+    });
+
+    if (!isPainted) {
+        return false;
+    }
+
+    const owner = getElement(range.commonAncestorContainer);
+    const hit =
+        typeof doc.elementFromPoint === 'function'
+            ? doc.elementFromPoint(firstRect.x + firstRect.width / 2, firstRect.y + firstRect.height / 2)
+            : null;
+
+    // Ignore the popup, click-through layers and anything unrelated to the range's own subtree
+    if (!hit || !owner || excludeEl?.contains(hit) || view.getComputedStyle(hit).pointerEvents === 'none') {
+        return true;
+    }
+
+    return hit.contains(owner) || owner.contains(hit);
+};
+
+export const getPromotionShapes = (
+    contentEl: HTMLElement,
+    { shape, text }: { shape: Shape; text: string },
+    excludeEl?: HTMLElement | null,
+): Rect[] | null => {
+    if (
+        typeof text !== 'string' ||
+        !text.trim() ||
+        text.length > MAX_PROMOTE_TEXT_LENGTH ||
+        !shape ||
+        !isFiniteIn(shape.x, 0, 100) ||
+        !isFiniteIn(shape.y, 0, 100) ||
+        !isFiniteIn(shape.width, 0, 100) ||
+        !isFiniteIn(shape.height, 0, 100) ||
+        !shape.width ||
+        !shape.height
+    ) {
+        return null;
+    }
+
+    const contentShape = getShape(contentEl.getBoundingClientRect());
+
+    if (!contentEl.isConnected || !contentShape.width || !contentShape.height) {
+        return null;
+    }
+
+    const { fullText, nodes } = createHighlightSnapshot(contentEl, excludeEl);
+    const index = fullText.indexOf(text);
+
+    if (index === -1 || fullText.indexOf(text, index + 1) !== -1) {
+        return null;
+    }
+
+    const range = toRange(nodes, index, index + text.length);
+
+    if (!range || range.toString() !== text) {
+        return null;
+    }
+
+    const rects = Array.from(range.getClientRects(), getShape);
+    const first = rects.find(rect => rect.width && rect.height);
+
+    if (!first || !isRangeVisible(range, first, excludeEl)) {
+        return null;
+    }
+
+    const actual = getShapeRelativeToContainer(first, contentShape);
+    const isMatch =
+        Math.abs(actual.x - shape.x) * (contentShape.width / 100) <= PROMOTE_SHAPE_TOLERANCE_PX &&
+        Math.abs(actual.width - shape.width) * (contentShape.width / 100) <= PROMOTE_SHAPE_TOLERANCE_PX &&
+        Math.abs(actual.y - shape.y) * (contentShape.height / 100) <= PROMOTE_SHAPE_TOLERANCE_PX &&
+        Math.abs(actual.height - shape.height) * (contentShape.height / 100) <= PROMOTE_SHAPE_TOLERANCE_PX;
+
+    if (!isMatch) {
+        return null;
+    }
+
+    const shapes = combineRects(rects).map(rect => ({
+        ...getShapeRelativeToContainer(rect, contentShape),
+        type: 'rect' as const,
+    }));
+
+    return shapes.length ? shapes : null;
 };
 
 export const getFrameOffset = (ownerDocument: Document): Position => {

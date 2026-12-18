@@ -3,6 +3,7 @@ import {
     findTextRanges,
     getFrameOffset,
     getHighlightShapes,
+    getPromotionShapes,
     getScrollParent,
     getSelection,
     scrollWindowToLocation,
@@ -221,6 +222,136 @@ describe('html/htmlUtil', () => {
 
         test.each([undefined, '', 'missing'])('should return null when the text is %p', text => {
             expect(getHighlightShapes(contentEl, getTarget({ text }), getPortal())).toBeNull();
+        });
+    });
+
+    describe('getPromotionShapes()', () => {
+        const shape = { height: 2, width: 20, x: 10, y: 10 };
+        const getRequest = (overrides = {}): { shape: typeof shape; text: string } => ({
+            shape,
+            text: 'Alpha betagamma',
+            ...overrides,
+        });
+
+        beforeEach(() => {
+            contentEl.innerHTML = `
+                <p data-top="100">Alpha <b>beta</b>gamma</p>
+                <p data-top="300">delta delta</p>
+                <div class="ba-PopupPortal"><span>Alpha betagamma</span></div>
+            `;
+        });
+
+        test('should return the fresh shapes of text that spans inline nodes and ignores the popup portal', () => {
+            expect(getPromotionShapes(contentEl, getRequest(), getPortal())).toEqual([{ ...shape, type: 'rect' }]);
+        });
+
+        test('should accept a position within the tolerance', () => {
+            expect(
+                getPromotionShapes(contentEl, getRequest({ shape: { ...shape, x: 10.5, y: 10.4 } }), getPortal()),
+            ).not.toBeNull();
+        });
+
+        test('should return the shapes of the local range, not the sender values', () => {
+            const [result] =
+                getPromotionShapes(contentEl, getRequest({ shape: { ...shape, x: 10.5 } }), getPortal()) ?? [];
+
+            expect(result.x).toBe(10);
+        });
+
+        test.each([
+            ['duplicate text', { text: 'delta' }],
+            ['duplicate text in the portal when it is not excluded', { text: 'Alpha betagamma' }],
+            ['missing text', { text: 'nothing' }],
+            ['empty text', { text: '' }],
+            ['blank text', { text: '   ' }],
+            ['non-string text', { text: 5 }],
+            ['over-long text', { text: 'a'.repeat(4097) }],
+            ['missing shape', { shape: undefined }],
+            ['NaN shape', { shape: { ...shape, x: NaN } }],
+            ['out-of-range shape', { shape: { ...shape, width: 101 } }],
+            ['negative shape', { shape: { ...shape, y: -1 } }],
+            ['zero-size shape', { shape: { ...shape, height: 0 } }],
+            ['mismatched position', { shape: { ...shape, x: 40 } }],
+            ['mismatched size', { shape: { ...shape, height: 10 } }],
+        ])('should return null for %s', (name, overrides) => {
+            const excludeEl = name.includes('not excluded') ? null : getPortal();
+            const request = getRequest(overrides);
+
+            expect(getPromotionShapes(contentEl, request as never, excludeEl)).toBeNull();
+        });
+
+        test('should use the first non-empty rect', () => {
+            const empty = { bottom: 0, height: 0, left: 0, right: 0, top: 0, width: 0, x: 0, y: 0 } as DOMRect;
+            const rect = { bottom: 20, height: 20, left: 100, right: 300, top: 0, width: 200, x: 100, y: 0 } as DOMRect;
+            jest.spyOn(Range.prototype, 'getClientRects').mockReturnValueOnce([empty, rect] as unknown as DOMRectList);
+
+            expect(getPromotionShapes(contentEl, getRequest({ shape: { ...shape, y: 0 } }), getPortal())).toEqual([
+                { height: 2, type: 'rect', width: 20, x: 10, y: 0 },
+            ]);
+        });
+
+        test('should return null when the text has no rects', () => {
+            jest.spyOn(Range.prototype, 'getClientRects').mockReturnValueOnce([] as unknown as DOMRectList);
+
+            expect(getPromotionShapes(contentEl, getRequest(), getPortal())).toBeNull();
+        });
+
+        test('should return null when the text is invisible', () => {
+            (contentEl.querySelector('p') as HTMLElement).style.visibility = 'hidden';
+
+            expect(getPromotionShapes(contentEl, getRequest(), getPortal())).toBeNull();
+        });
+
+        describe('stacked slides', () => {
+            const slideShape = { height: 2, width: 20, x: 10, y: 10 };
+
+            beforeEach(() => {
+                contentEl.innerHTML = `
+                    <div class="slide active" style="opacity: 1"><p data-top="100">Slide one</p></div>
+                    <div class="slide" style="opacity: 0"><p data-top="100">Slide <em>two <b>unique</b></em></p></div>
+                `;
+            });
+
+            test('should reject a nested match on a transparent slide even with identical geometry', () => {
+                expect(
+                    getPromotionShapes(contentEl, { shape: slideShape, text: 'Slide two unique' }, getPortal()),
+                ).toBeNull();
+            });
+
+            test('should reject text whose own element is transparent', () => {
+                (contentEl.querySelector('b') as HTMLElement).style.opacity = '0';
+
+                expect(getPromotionShapes(contentEl, { shape: slideShape, text: 'unique' }, getPortal())).toBeNull();
+            });
+
+            test('should accept a nested match on the visible slide', () => {
+                (contentEl.querySelectorAll('.slide')[1] as HTMLElement).style.opacity = '1';
+                (contentEl.querySelector('.active') as HTMLElement).style.opacity = '0';
+
+                expect(
+                    getPromotionShapes(contentEl, { shape: slideShape, text: 'Slide two unique' }, getPortal()),
+                ).not.toBeNull();
+            });
+
+            test('should reject text covered by another element when the document can hit test', () => {
+                const cover = contentEl.querySelector('.active') as HTMLElement;
+                (contentEl.querySelectorAll('.slide')[1] as HTMLElement).style.opacity = '1';
+                document.elementFromPoint = jest.fn().mockReturnValue(cover);
+
+                try {
+                    expect(
+                        getPromotionShapes(contentEl, { shape: slideShape, text: 'Slide two unique' }, getPortal()),
+                    ).toBeNull();
+                } finally {
+                    delete (document as Partial<Document>).elementFromPoint;
+                }
+            });
+        });
+
+        test('should return null when the content has no size', () => {
+            jest.spyOn(contentEl, 'getBoundingClientRect').mockReturnValue({ height: 0, width: 0 } as DOMRect);
+
+            expect(getPromotionShapes(contentEl, getRequest(), getPortal())).toBeNull();
         });
     });
 

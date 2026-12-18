@@ -13,13 +13,18 @@ import { annotations as drawings } from '../../drawing/__mocks__/drawingData';
 import { annotations as regions } from '../../region/__mocks__/data';
 import { RegionCreationManager, RegionManager } from '../../region';
 import {
+    CreatorStatus,
     fetchAnnotationsAction,
+    getCreatorStaged,
+    getCreatorStatus,
     getIsInitialized,
+    getIsPromoting,
     Mode,
+    setStagedAction,
     setActiveAnnotationIdAction,
     toggleAnnotationModeAction,
 } from '../../store';
-import { getHighlightShapes, scrollWindowToLocation } from '../htmlUtil';
+import { getHighlightShapes, getPromotionShapes, scrollWindowToLocation } from '../htmlUtil';
 import { Manager } from '../../common/BaseManager';
 import { scrollToLocation } from '../../utils/scroll';
 
@@ -32,6 +37,7 @@ jest.mock('../../utils/scroll');
 jest.mock('../htmlUtil', () => ({
     ...jest.requireActual('../htmlUtil'),
     getHighlightShapes: jest.fn(),
+    getPromotionShapes: jest.fn(),
     scrollWindowToLocation: jest.fn(),
 }));
 
@@ -529,6 +535,138 @@ describe('HtmlAnnotator', () => {
             expect(listener.destroy).toHaveBeenCalled();
             expect(mockManager.destroy).toHaveBeenCalled();
             expect(window.cancelAnimationFrame).toHaveBeenCalled();
+        });
+    });
+
+    describe('promoteSelection()', () => {
+        const request = { shape: { height: 2, width: 20, x: 10, y: 10 }, text: 'Hello world' };
+        const shapes = [{ height: 2, type: 'rect' as const, width: 20, x: 10, y: 10 }];
+        const permissions = { can_create_annotations: true, can_download: true, can_view_annotations: true };
+        const setup = async (options = {}, permissionOverrides = {}): Promise<void> => {
+            annotator = getAnnotator({
+                file: { ...defaults.file, permissions: { ...permissions, ...permissionOverrides } },
+                ...options,
+            });
+            await initAnnotator();
+            annotator.render();
+            jest.spyOn(annotator.store, 'dispatch');
+        };
+
+        beforeEach(() => {
+            (getPromotionShapes as jest.Mock).mockReset().mockReturnValue(shapes);
+        });
+
+        const expectNotStaged = (): void => {
+            expect(annotator.store.dispatch).not.toHaveBeenCalled();
+            expect(getCreatorStaged(annotator.store.getState())).toBeNull();
+            expect(getIsPromoting(annotator.store.getState())).toBe(false);
+        };
+
+        test('should stage the fresh shapes and open the composer once', async () => {
+            await setup();
+
+            expect(annotator.promoteSelection(request)).toBe(true);
+
+            const state = annotator.store.getState();
+            expect(getPromotionShapes).toHaveBeenCalledWith(contentEl, request, annotator.popupPortalEl);
+            expect(getCreatorStaged(state)).toEqual({ location: 1, shapes, text: 'Hello world' });
+            expect(getCreatorStatus(state)).toBe(CreatorStatus.staged);
+            expect(getIsPromoting(state)).toBe(true);
+            expect(annotator.store.dispatch).toHaveBeenCalledTimes(3);
+        });
+
+        test('should stage once and keep the draft when promoted from the initialized event', async () => {
+            annotator = getAnnotator({ file: { ...defaults.file, permissions } });
+            const results: boolean[] = [];
+            const handleInitialized = (): void => {
+                results.push(annotator.promoteSelection(request));
+            };
+            annotator.addListener(Event.ANNOTATIONS_INITIALIZED, handleInitialized);
+            jest.spyOn(annotator.store, 'dispatch');
+
+            await initAnnotator();
+            annotator.removeListener(Event.ANNOTATIONS_INITIALIZED, handleInitialized);
+
+            const state = annotator.store.getState();
+            const dispatched = (annotator.store.dispatch as jest.Mock).mock.calls.map(([action]) => action.type);
+            expect(results).toEqual([true]);
+            expect(getCreatorStaged(state)).toEqual({ location: 1, shapes, text: 'Hello world' });
+            expect(getCreatorStatus(state)).toBe(CreatorStatus.staged);
+            expect(getIsPromoting(state)).toBe(true);
+            expect(dispatched.filter(type => type === setStagedAction.type)).toHaveLength(1);
+            expect(dispatched.indexOf(setStagedAction.type)).toBeGreaterThan(dispatched.indexOf('SET_SCALE'));
+        });
+
+        test('should not save or scroll', async () => {
+            await setup();
+            jest.spyOn(annotator, 'scrollToAnnotation');
+
+            annotator.promoteSelection(request);
+
+            expect(annotator.scrollToAnnotation).not.toHaveBeenCalled();
+            expect(scrollWindowToLocation).not.toHaveBeenCalled();
+            expect(scrollToLocation).not.toHaveBeenCalled();
+        });
+
+        test('should not stage a second draft', async () => {
+            await setup();
+            annotator.promoteSelection(request);
+            (annotator.store.dispatch as jest.Mock).mockClear();
+
+            expect(annotator.promoteSelection(request)).toBe(false);
+            expect(annotator.store.dispatch).not.toHaveBeenCalled();
+        });
+
+        test('should not replace an existing draft', async () => {
+            await setup();
+            annotator.store.dispatch(setStagedAction({ location: 1, shapes }));
+            (annotator.store.dispatch as jest.Mock).mockClear();
+
+            expect(annotator.promoteSelection(request)).toBe(false);
+            expect(annotator.store.dispatch).not.toHaveBeenCalled();
+        });
+
+        test.each([
+            ['can_create_annotations is missing', {}, { can_create_annotations: undefined }],
+            ['can_create_annotations is false', {}, { can_create_annotations: false }],
+            ['can_download is missing', {}, { can_download: undefined }],
+            ['can_download is false', {}, { can_download: false }],
+            ['the controls are disabled', { showAnnotationsControls: false }, {}],
+        ])('should return false when %s', async (name, options, permissionOverrides) => {
+            await setup(options, permissionOverrides);
+
+            expect(annotator.promoteSelection(request)).toBe(false);
+            expectNotStaged();
+        });
+
+        test('should return false when the target cannot be resolved', async () => {
+            await setup();
+            (getPromotionShapes as jest.Mock).mockReturnValue(null);
+
+            expect(annotator.promoteSelection(request)).toBe(false);
+            expectNotStaged();
+        });
+
+        test('should return false without a highlight manager', async () => {
+            await setup();
+            replaceManagers([mockManager]);
+
+            expect(annotator.promoteSelection(request)).toBe(false);
+            expectNotStaged();
+        });
+
+        test('should return false before init and after destroy', async () => {
+            annotator = getAnnotator({ file: { ...defaults.file, permissions } });
+
+            expect(annotator.promoteSelection(request)).toBe(false);
+
+            await initAnnotator();
+            annotator.render();
+            annotator.destroy();
+            jest.spyOn(annotator.store, 'dispatch');
+
+            expect(annotator.promoteSelection(request)).toBe(false);
+            expectNotStaged();
         });
     });
 

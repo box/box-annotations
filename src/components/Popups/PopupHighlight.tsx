@@ -12,7 +12,9 @@ import './PopupHighlight.scss';
 export type Props = {
     onCancel?: () => void;
     onSubmit?: () => void;
+    placement?: 'bottom' | 'top';
     shape: Shape;
+    submitOnEnter?: boolean;
 };
 
 const options: Partial<Options> = {
@@ -45,9 +47,19 @@ const options: Partial<Options> = {
     placement: 'bottom',
 };
 
-export default function PopupHighlight({ onCancel = noop, onSubmit = noop, shape }: Props): JSX.Element {
+export default function PopupHighlight({
+    onCancel = noop,
+    onSubmit = noop,
+    placement = 'bottom',
+    shape,
+    submitOnEnter = true,
+}: Props): JSX.Element {
     const buttonRef = React.useRef<HTMLButtonElement>(null);
     const { height, width, x, y } = shape;
+    const popperOptions = React.useMemo(
+        () => (placement === 'bottom' ? options : { ...options, placement }),
+        [placement],
+    );
 
     const reference = {
         getBoundingClientRect: () => clientBoundingRect(height, width, x, y),
@@ -64,14 +76,14 @@ export default function PopupHighlight({ onCancel = noop, onSubmit = noop, shape
         onSubmit();
     };
 
-    useOutsideEvent('keydown', buttonRef, handleKeydownOutside);
+    useOutsideEvent('keydown', buttonRef, submitOnEnter ? handleKeydownOutside : undefined);
     useOutsideEvent('mousedown', buttonRef, onCancel);
 
     return (
         <PopupBase
             aria-live="polite"
             className="ba-PopupHighlight"
-            options={options}
+            options={popperOptions}
             reference={reference}
             role="dialog"
         >

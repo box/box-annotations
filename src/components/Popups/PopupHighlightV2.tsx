@@ -14,7 +14,9 @@ import './PopupHighlightV2.scss';
 export type Props = {
     onCancel?: () => void;
     onSubmit?: () => void;
+    placement?: 'bottom' | 'top';
     shape: Shape;
+    submitOnEnter?: boolean;
 };
 
 const options: Partial<Options> = {
@@ -47,10 +49,20 @@ const options: Partial<Options> = {
     placement: 'bottom',
 };
 
-export default function PopupHighlightV2({ onCancel = noop, onSubmit = noop, shape }: Props): JSX.Element {
+export default function PopupHighlightV2({
+    onCancel = noop,
+    onSubmit = noop,
+    placement = 'bottom',
+    shape,
+    submitOnEnter = true,
+}: Props): JSX.Element {
     const intl = useIntl();
     const toolbarRef = React.useRef<HTMLDivElement>(null);
     const { height, width, x, y } = shape;
+    const popperOptions = React.useMemo(
+        () => (placement === 'bottom' ? options : { ...options, placement }),
+        [placement],
+    );
 
     const reference = {
         getBoundingClientRect: () => clientBoundingRect(height, width, x, y),
@@ -67,7 +79,7 @@ export default function PopupHighlightV2({ onCancel = noop, onSubmit = noop, sha
         onSubmit();
     };
 
-    useOutsideEvent('keydown', toolbarRef, handleKeydownOutside);
+    useOutsideEvent('keydown', toolbarRef, submitOnEnter ? handleKeydownOutside : undefined);
     useOutsideEvent('mousedown', toolbarRef, onCancel);
 
     return (
@@ -75,7 +87,7 @@ export default function PopupHighlightV2({ onCancel = noop, onSubmit = noop, sha
             aria-label={intl.formatMessage(messages.popupHighlightPromoter)}
             aria-live="polite"
             className="ba-PopupHighlightBlueprint"
-            options={options}
+            options={popperOptions}
             reference={reference}
             role="dialog"
         >

@@ -63,6 +63,31 @@ describe('PopupHighlightV2', () => {
         });
     });
 
+    describe('options', () => {
+        test('should place the popup below the selection by default', () => {
+            const createPopper = jest.spyOn(Popper, 'default');
+            renderPopup();
+
+            expect(createPopper.mock.calls[0][2]).toMatchObject({ placement: 'bottom' });
+        });
+
+        test('should place the popup above the selection when asked', () => {
+            const createPopper = jest.spyOn(Popper, 'default');
+            renderPopup({ placement: 'top' });
+
+            expect(createPopper.mock.calls[0][2]).toMatchObject({ placement: 'top' });
+        });
+
+        test('should ignore Enter outside the popup when submitOnEnter is off', () => {
+            const onSubmit = jest.fn();
+            renderPopup({ onSubmit, submitOnEnter: false });
+
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+
+            expect(onSubmit).not.toHaveBeenCalled();
+        });
+    });
+
     describe('mouse events', () => {
         test('should call onSubmit when the button is clicked', () => {
             const onSubmit = jest.fn();
