@@ -2,6 +2,7 @@ import React from 'react';
 import noop from 'lodash/noop';
 import TextHighlight from '@box/blueprint-web-assets/icons/Medium/TextHighlight';
 import { Toolbar } from '@box/blueprint-web';
+import type { Modifier } from '@popperjs/core';
 import { useIntl } from 'react-intl';
 import messages from './messages';
 import PopupBase from './PopupBase';
@@ -69,6 +70,34 @@ const getClip = (boundary: HTMLElement): Box => {
     };
 };
 
+const updateOnResize: Modifier<'updateOnResize', Record<string, never>>['effect'] = ({ instance, state }) => {
+    const popup = state.elements.popper;
+    const ResizeObserverImpl = popup.ownerDocument.defaultView?.ResizeObserver;
+
+    if (!ResizeObserverImpl) {
+        return undefined;
+    }
+
+    const getSize = (): string => {
+        const { height, width } = popup.getBoundingClientRect();
+
+        return `${width}x${height}`;
+    };
+    let size = getSize();
+    const observer = new ResizeObserverImpl(() => {
+        const nextSize = getSize();
+
+        if (nextSize !== size) {
+            size = nextSize;
+            instance.update();
+        }
+    });
+
+    observer.observe(popup);
+
+    return () => observer.disconnect();
+};
+
 export default function PopupHighlightV2({
     avoid,
     boundary,
@@ -91,6 +120,7 @@ export default function PopupHighlightV2({
             modifiers: [
                 ...(options.modifiers ?? []).filter(({ name }) => name !== 'preventOverflow'),
                 { name: 'flip', enabled: false },
+                { name: 'updateOnResize', enabled: true, phase: 'main', fn: noop, effect: updateOnResize },
                 {
                     name: 'preventOverflow',
                     options: { boundary: boundary ?? 'clippingParents', padding: 5 },

@@ -78,6 +78,7 @@ describe('PopupHighlightV2', () => {
             const names = (createPopper.mock.calls[0][2]?.modifiers ?? []).map(modifier => modifier.name);
 
             expect(names).not.toContain('measuredPlacement');
+            expect(names).not.toContain('updateOnResize');
             expect(names).not.toContain('flip');
         });
 
@@ -164,6 +165,110 @@ describe('PopupHighlightV2', () => {
                 } else {
                     expect(popper.setOptions).not.toHaveBeenCalled();
                 }
+            });
+        });
+
+        describe('live size changes', () => {
+            type Effect = (args: { instance: { update: jest.Mock }; state: unknown }) => (() => void) | undefined;
+
+            const popupEl = (sizes: Array<[number, number]>): HTMLElement => {
+                const el = document.createElement('div');
+                const read = jest.fn();
+                sizes.forEach(([width, height]) => read.mockReturnValueOnce({ height, width }));
+                read.mockReturnValue({ height: sizes[sizes.length - 1][1], width: sizes[sizes.length - 1][0] });
+                el.getBoundingClientRect = read;
+                return el;
+            };
+            const getEffect = (): Effect => {
+                const createPopper = jest.spyOn(Popper, 'default');
+                renderPopup({ boundary: document.createElement('div') });
+
+                const modifier = createPopper.mock.calls[0][2]?.modifiers?.find(
+                    ({ name }) => name === 'updateOnResize',
+                );
+
+                return modifier?.effect as unknown as Effect;
+            };
+            const originalObserver = window.ResizeObserver;
+            let notify: () => void = () => undefined;
+            const disconnect = jest.fn();
+            const observe = jest.fn();
+
+            beforeEach(() => {
+                window.ResizeObserver = jest.fn().mockImplementation(callback => {
+                    notify = () => callback();
+                    return { disconnect, observe, unobserve: jest.fn() };
+                });
+            });
+
+            afterEach(() => {
+                window.ResizeObserver = originalObserver;
+                disconnect.mockClear();
+                observe.mockClear();
+            });
+
+            test('should observe the rendered popup and update Popper when its size changes', () => {
+                const popper = popupEl([
+                    [225, 42],
+                    [320, 76],
+                ]);
+                const instance = { update: jest.fn() };
+
+                getEffect()({ instance, state: { elements: { popper } } });
+                expect(observe).toHaveBeenCalledWith(popper);
+
+                notify();
+
+                expect(instance.update).toHaveBeenCalledTimes(1);
+            });
+
+            test('should not update for the initial observation or a repeat of the same size', () => {
+                const popper = popupEl([[225, 42]]);
+                const instance = { update: jest.fn() };
+
+                getEffect()({ instance, state: { elements: { popper } } });
+                notify();
+                notify();
+
+                expect(instance.update).not.toHaveBeenCalled();
+            });
+
+            test('should update once per distinct size without looping on its own writes', () => {
+                const popper = popupEl([
+                    [225, 42],
+                    [320, 76],
+                ]);
+                const instance = { update: jest.fn() };
+
+                getEffect()({ instance, state: { elements: { popper } } });
+                notify();
+                notify();
+                notify();
+
+                expect(instance.update).toHaveBeenCalledTimes(1);
+            });
+
+            test('should disconnect the observer on cleanup', () => {
+                const cleanup = getEffect()({
+                    instance: { update: jest.fn() },
+                    state: { elements: { popper: popupEl([[225, 42]]) } },
+                });
+
+                cleanup?.();
+
+                expect(disconnect).toHaveBeenCalledTimes(1);
+            });
+
+            test('should do nothing where ResizeObserver is unavailable', () => {
+                const effect = getEffect();
+                (window as { ResizeObserver?: unknown }).ResizeObserver = undefined;
+
+                const cleanup = effect({
+                    instance: { update: jest.fn() },
+                    state: { elements: { popper: popupEl([[225, 42]]) } },
+                });
+
+                expect(cleanup).toBeUndefined();
             });
         });
 
