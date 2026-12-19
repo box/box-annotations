@@ -223,6 +223,26 @@ describe('html/htmlUtil', () => {
         test.each([undefined, '', 'missing'])('should return null when the text is %p', text => {
             expect(getHighlightShapes(contentEl, getTarget({ text }), getPortal())).toBeNull();
         });
+
+        describe('with script text inside a saved quote', () => {
+            beforeEach(() => {
+                contentEl.innerHTML = '<p data-top="100">Alpha <script>injected()</script>beta</p>';
+            });
+
+            test('should keep matching a quote that spans the script text', () => {
+                const text = 'Alpha injected()beta';
+
+                expect(findTextRanges(contentEl, text)).toHaveLength(1);
+                expect(getHighlightShapes(contentEl, getTarget({ text }))).toEqual([
+                    { height: 2, type: 'rect', width: 20, x: 10, y: 10 },
+                ]);
+                expect(createHighlightSnapshot(contentEl).fullText).toBe(text);
+            });
+
+            test('should not match a quote that skips the script text', () => {
+                expect(findTextRanges(contentEl, 'Alpha beta')).toHaveLength(0);
+            });
+        });
     });
 
     describe('getPromotionShapes()', () => {
@@ -345,10 +365,11 @@ describe('html/htmlUtil', () => {
             });
 
             test('should bound the context to 64 UTF-16 code units either side', () => {
-                const long = 'x'.repeat(100);
-                contentEl.innerHTML = `<p data-top="500">${long}</p><p data-top="100">Alpha betagamma</p><p data-top="700">${long}</p>`;
+                const emoji = '😀'.repeat(31);
+                contentEl.innerHTML = `<p data-top="500">P${emoji}ab</p><p data-top="100">Alpha betagamma</p><p data-top="700">cd${emoji}S</p>`;
                 const context = getContext('Alpha betagamma');
 
+                expect(context).toEqual({ prefix: `${emoji}ab`, suffix: `cd${emoji}` });
                 expect(context.prefix).toHaveLength(64);
                 expect(context.suffix).toHaveLength(64);
                 expect(promoteWith(context)).not.toBeNull();
@@ -515,7 +536,7 @@ describe('html/htmlUtil', () => {
                     y: 0,
                 } as DOMRect);
 
-                expect(promote({ shape: { ...repeated, x: 16 }, text: 'delta' })).toBeNull();
+                expect(promote({ shape: { ...repeated, x: 16 }, text: 'delta' }, 1)).toBeNull();
                 expect(promote({ shape: { ...repeated, x: 4 }, text: 'delta' })).toEqual([
                     { ...repeated, type: 'rect', x: 4 },
                 ]);
@@ -546,7 +567,7 @@ describe('html/htmlUtil', () => {
                     <div style="opacity: 0"><p data-top="300">delta</p></div>
                 `;
 
-                expect(promote({ shape: repeated, text: 'delta' })).toBeNull();
+                expect(promote({ shape: repeated, text: 'delta' }, 1)).toBeNull();
             });
 
             test('should return every rect of a wrapped occurrence and no other', () => {
@@ -589,6 +610,10 @@ describe('html/htmlUtil', () => {
             });
 
             test('should reject text whose own element is transparent', () => {
+                (contentEl.querySelectorAll('.slide')[1] as HTMLElement).style.opacity = '1';
+
+                expect(promote({ shape: slideShape, text: 'unique' })).not.toBeNull();
+
                 (contentEl.querySelector('b') as HTMLElement).style.opacity = '0';
 
                 expect(promote({ shape: slideShape, text: 'unique' })).toBeNull();

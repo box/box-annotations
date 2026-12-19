@@ -9,10 +9,14 @@ type TextNodeOffset = {
     start: number;
 };
 
-const getTextNodes = (contentEl: HTMLElement, excludeEl?: HTMLElement | null): TextNodeOffset[] => {
+const getTextNodes = (
+    contentEl: HTMLElement,
+    excludeEl?: HTMLElement | null,
+    skipScripts = false,
+): TextNodeOffset[] => {
     const walker = contentEl.ownerDocument.createTreeWalker(contentEl, NodeFilter.SHOW_TEXT, {
         acceptNode: node =>
-            excludeEl?.contains(node) || node.parentElement?.closest('script, noscript')
+            excludeEl?.contains(node) || (skipScripts && node.parentElement?.closest('script, noscript'))
                 ? NodeFilter.FILTER_REJECT
                 : NodeFilter.FILTER_ACCEPT,
     });
@@ -90,14 +94,13 @@ export type HighlightSnapshot = {
     nodes: TextNodeOffset[];
 };
 
-export const createHighlightSnapshot = (contentEl: HTMLElement, excludeEl?: HTMLElement | null): HighlightSnapshot => {
-    const nodes = getTextNodes(contentEl, excludeEl);
+const toSnapshot = (nodes: TextNodeOffset[]): HighlightSnapshot => ({
+    fullText: nodes.map(({ node }) => node.data).join(''),
+    nodes,
+});
 
-    return {
-        fullText: nodes.map(({ node }) => node.data).join(''),
-        nodes,
-    };
-};
+export const createHighlightSnapshot = (contentEl: HTMLElement, excludeEl?: HTMLElement | null): HighlightSnapshot =>
+    toSnapshot(getTextNodes(contentEl, excludeEl));
 
 export const getHighlightShapes = (
     contentEl: HTMLElement,
@@ -272,7 +275,7 @@ export const getPromotionShapes = (
         return null;
     }
 
-    const { fullText, nodes } = createHighlightSnapshot(contentEl, excludeEl);
+    const { fullText, nodes } = toSnapshot(getTextNodes(contentEl, excludeEl, true));
     const isNear = (actual: number, expected: number): boolean =>
         Math.abs(actual - expected) <= PROMOTE_SHAPE_TOLERANCE_PX + PROMOTE_SHAPE_EPSILON_PX;
     const isPositionMatch = (rect: Shape): boolean =>
