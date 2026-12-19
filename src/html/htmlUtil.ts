@@ -142,6 +142,8 @@ export type PromotionContext = {
 
 const PROMOTE_SHAPE_TOLERANCE_PX = 8;
 
+const PROMOTE_SHAPE_EPSILON_PX = 1e-6;
+
 const isFiniteIn = (value: unknown, min: number, max: number): value is number =>
     typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 
@@ -211,7 +213,7 @@ const isElementPainted = (el: Element, view: Window): boolean => {
     return true;
 };
 
-const isRangeVisible = (range: Range, firstRect: Shape, excludeEl?: HTMLElement | null): boolean => {
+const isRangeVisible = (range: Range, rects: Shape[], excludeEl?: HTMLElement | null): boolean => {
     const doc = range.startContainer.ownerDocument;
     const view = doc?.defaultView;
 
@@ -226,16 +228,18 @@ const isRangeVisible = (range: Range, firstRect: Shape, excludeEl?: HTMLElement 
         return false;
     }
 
-    const hit =
-        typeof doc.elementFromPoint === 'function'
-            ? doc.elementFromPoint(firstRect.x + firstRect.width / 2, firstRect.y + firstRect.height / 2)
-            : null;
+    return rects.every(rect => {
+        const hit =
+            typeof doc.elementFromPoint === 'function'
+                ? doc.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+                : null;
 
-    if (!hit || excludeEl?.contains(hit) || view.getComputedStyle(hit).pointerEvents === 'none') {
-        return true;
-    }
+        if (!hit || excludeEl?.contains(hit) || view.getComputedStyle(hit).pointerEvents === 'none') {
+            return true;
+        }
 
-    return textNodes.some(node => hit.contains(node));
+        return textNodes.some(node => hit.contains(node));
+    });
 };
 
 export const getPromotionShapes = (
@@ -269,17 +273,14 @@ export const getPromotionShapes = (
     }
 
     const { fullText, nodes } = createHighlightSnapshot(contentEl, excludeEl);
-    const isPositionMatch = (rect: Shape): boolean => {
-        const actual = getShapeRelativeToContainer(rect, contentShape);
-
-        return (
-            Math.abs(actual.x - shape.x) * (contentShape.width / 100) <= PROMOTE_SHAPE_TOLERANCE_PX &&
-            Math.abs(actual.width - shape.width) * (contentShape.width / 100) <= PROMOTE_SHAPE_TOLERANCE_PX &&
-            Math.abs(actual.y - shape.y) * (contentShape.height / 100) <= PROMOTE_SHAPE_TOLERANCE_PX &&
-            Math.abs(actual.height - shape.height) * (contentShape.height / 100) <= PROMOTE_SHAPE_TOLERANCE_PX
-        );
-    };
-    let match: { first: Shape; index: number; range: Range; rects: Shape[] } | null = null;
+    const isNear = (actual: number, expected: number): boolean =>
+        Math.abs(actual - expected) <= PROMOTE_SHAPE_TOLERANCE_PX + PROMOTE_SHAPE_EPSILON_PX;
+    const isPositionMatch = (rect: Shape): boolean =>
+        isNear(rect.x, contentShape.x + (shape.x * contentShape.width) / 100) &&
+        isNear(rect.y, contentShape.y + (shape.y * contentShape.height) / 100) &&
+        isNear(rect.width, (shape.width * contentShape.width) / 100) &&
+        isNear(rect.height, (shape.height * contentShape.height) / 100);
+    let match: { index: number; range: Range; rects: Shape[] } | null = null;
 
     for (let index = fullText.indexOf(text); index !== -1; index = fullText.indexOf(text, index + 1)) {
         const range = toRange(nodes, index, index + text.length);
@@ -290,11 +291,18 @@ export const getPromotionShapes = (
             if (match) {
                 return null;
             }
-            match = { first, index, range, rects };
+            match = { index, range, rects };
         }
     }
 
-    if (!match || !isRangeVisible(match.range, match.first, excludeEl)) {
+    if (
+        !match ||
+        !isRangeVisible(
+            match.range,
+            match.rects.filter(rect => rect.width && rect.height),
+            excludeEl,
+        )
+    ) {
         return null;
     }
 

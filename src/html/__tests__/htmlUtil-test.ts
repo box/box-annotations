@@ -416,6 +416,83 @@ describe('html/htmlUtil', () => {
             });
         });
 
+        describe('position tolerance', () => {
+            test.each([
+                ['x', { x: 10.8 }],
+                ['y', { y: 10.8 }],
+                ['width', { width: 20.8 }],
+                ['height', { height: 2.8 }],
+            ])('should accept %s off by exactly 8px', (name, change) => {
+                expect(promote(getRequest({ shape: { ...shape, ...change } }))).not.toBeNull();
+            });
+
+            test.each([
+                ['x', { x: 10.9 }],
+                ['y', { y: 10.9 }],
+                ['width', { width: 20.9 }],
+                ['height', { height: 2.9 }],
+            ])('should reject %s off by 9px', (name, change) => {
+                expect(promote(getRequest({ shape: { ...shape, ...change } }))).toBeNull();
+            });
+
+            test('should reject a move toward the content edge that the percentage clamp would hide', () => {
+                jest.spyOn(contentEl, 'getBoundingClientRect').mockReturnValue({
+                    height: 1000,
+                    left: 140,
+                    top: 0,
+                    width: 1000,
+                    x: 140,
+                    y: 0,
+                } as DOMRect);
+
+                expect(promote(getRequest({ shape: { ...shape, x: 0 } }))).toBeNull();
+            });
+
+            test('should accept a selection at the content edge that has not moved', () => {
+                jest.spyOn(contentEl, 'getBoundingClientRect').mockReturnValue({
+                    height: 1000,
+                    left: 100,
+                    top: 0,
+                    width: 1000,
+                    x: 100,
+                    y: 0,
+                } as DOMRect);
+
+                expect(promote(getRequest({ shape: { ...shape, x: 0 } }))).not.toBeNull();
+            });
+        });
+
+        describe('every selected line', () => {
+            const firstLine = { bottom: 120, height: 20, left: 100, right: 300, top: 100, width: 200, x: 100, y: 100 };
+            const secondLine = { ...firstLine, bottom: 160, top: 140, y: 140 };
+            const paragraph = (): HTMLElement => contentEl.querySelector('p') as HTMLElement;
+            const withLines = (cover: Element, run: () => void): void => {
+                jest.spyOn(Range.prototype, 'getClientRects').mockReturnValue([
+                    firstLine,
+                    secondLine,
+                ] as unknown as DOMRectList);
+                document.elementFromPoint = jest.fn((x: number, y: number) => (y > 130 ? cover : paragraph()));
+
+                try {
+                    run();
+                } finally {
+                    delete (document as Partial<Document>).elementFromPoint;
+                }
+            };
+
+            test('should return null when an element covers a later line', () => {
+                withLines(document.createElement('span'), () => {
+                    expect(promote(getRequest())).toBeNull();
+                });
+            });
+
+            test('should accept when every line is hit by the selected text', () => {
+                withLines(paragraph(), () => {
+                    expect(promote(getRequest())).not.toBeNull();
+                });
+            });
+        });
+
         describe('repeated text', () => {
             const repeated = { height: 2, width: 20, x: 10, y: 30 };
 
