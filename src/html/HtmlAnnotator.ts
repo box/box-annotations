@@ -33,6 +33,7 @@ import {
     getFrameOffset,
     getHighlightShapes,
     getPromotionShapes,
+    PromotionContext,
     getScrollParent,
     getSelection,
     HTML_LOCATION,
@@ -51,10 +52,11 @@ const WHEEL_LINE_HEIGHT = 16;
 const pendingFetches = new WeakMap<HtmlAnnotator, Promise<void>>();
 
 export type HighlightPopupOptions = {
+    avoid?: HTMLElement;
+    boundary: HTMLElement;
     container: HTMLElement;
     onCancel: () => void;
     onSubmit: () => void;
-    placement: 'bottom' | 'top';
     shape: Shape;
 };
 
@@ -359,13 +361,26 @@ export default class HtmlAnnotator extends BaseAnnotator {
         );
     }
 
-    public showHighlightPopup({ container, onCancel, onSubmit, placement, shape }: HighlightPopupOptions): () => void {
+    public showHighlightPopup({
+        avoid,
+        boundary,
+        container,
+        onCancel,
+        onSubmit,
+        shape,
+    }: HighlightPopupOptions): () => void {
         this.hideHighlightPopup?.();
 
         const isShapeValid =
             !!shape && [shape.x, shape.y, shape.width, shape.height].every(value => Number.isFinite(value));
 
-        if (!this.canCreateHighlight() || !(container instanceof HTMLElement) || !isShapeValid) {
+        if (
+            !this.canCreateHighlight() ||
+            !(container instanceof HTMLElement) ||
+            !(boundary instanceof HTMLElement) ||
+            (avoid !== undefined && !(avoid instanceof HTMLElement)) ||
+            !isShapeValid
+        ) {
             return noop;
         }
 
@@ -383,10 +398,11 @@ export default class HtmlAnnotator extends BaseAnnotator {
 
         root.render(
             React.createElement(HtmlHighlightPopup, {
+                avoid,
+                boundary,
                 intl: this.intl,
                 onCancel: () => onCancel?.(),
                 onSubmit: () => onSubmit?.(),
-                placement: placement === 'top' ? 'top' : 'bottom',
                 shape,
                 store: this.store,
                 submitOnEnter: false,
@@ -397,7 +413,15 @@ export default class HtmlAnnotator extends BaseAnnotator {
         return hide;
     }
 
-    public promoteSelection({ shape, text }: { shape: Shape; text: string }): boolean {
+    public promoteSelection({
+        context,
+        shape,
+        text,
+    }: {
+        context: PromotionContext;
+        shape: Shape;
+        text: string;
+    }): boolean {
         const contentEl = this.annotatedEl;
         const state = this.store.getState();
 
@@ -412,7 +436,7 @@ export default class HtmlAnnotator extends BaseAnnotator {
             return false;
         }
 
-        const shapes = getPromotionShapes(contentEl, { shape, text }, this.popupPortalEl);
+        const shapes = getPromotionShapes(contentEl, { context, shape, text }, this.popupPortalEl);
 
         if (!shapes) {
             return false;

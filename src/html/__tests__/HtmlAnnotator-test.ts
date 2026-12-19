@@ -540,7 +540,11 @@ describe('HtmlAnnotator', () => {
     });
 
     describe('promoteSelection()', () => {
-        const request = { shape: { height: 2, width: 20, x: 10, y: 10 }, text: 'Hello world' };
+        const request = {
+            context: { prefix: 'before', suffix: 'after' },
+            shape: { height: 2, width: 20, x: 10, y: 10 },
+            text: 'Hello world',
+        };
         const shapes = [{ height: 2, type: 'rect' as const, width: 20, x: 10, y: 10 }];
         const permissions = { can_create_annotations: true, can_download: true, can_view_annotations: true };
         const setup = async (options = {}, permissionOverrides = {}): Promise<void> => {

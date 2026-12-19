@@ -11,7 +11,10 @@ type TextNodeOffset = {
 
 const getTextNodes = (contentEl: HTMLElement, excludeEl?: HTMLElement | null): TextNodeOffset[] => {
     const walker = contentEl.ownerDocument.createTreeWalker(contentEl, NodeFilter.SHOW_TEXT, {
-        acceptNode: node => (excludeEl?.contains(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+        acceptNode: node =>
+            excludeEl?.contains(node) || node.parentElement?.closest('script, noscript')
+                ? NodeFilter.FILTER_REJECT
+                : NodeFilter.FILTER_ACCEPT,
     });
     const nodes: TextNodeOffset[] = [];
     let start = 0;
@@ -130,6 +133,13 @@ export const getHighlightShapes = (
 
 export const MAX_PROMOTE_TEXT_LENGTH = 4096;
 
+export const MAX_PROMOTE_CONTEXT_LENGTH = 64;
+
+export type PromotionContext = {
+    prefix: string;
+    suffix: string;
+};
+
 const PROMOTE_SHAPE_TOLERANCE_PX = 8;
 
 const isFiniteIn = (value: unknown, min: number, max: number): value is number =>
@@ -230,10 +240,14 @@ const isRangeVisible = (range: Range, firstRect: Shape, excludeEl?: HTMLElement 
 
 export const getPromotionShapes = (
     contentEl: HTMLElement,
-    { shape, text }: { shape: Shape; text: string },
+    { context, shape, text }: { context: PromotionContext; shape: Shape; text: string },
     excludeEl?: HTMLElement | null,
 ): Rect[] | null => {
     if (
+        typeof context?.prefix !== 'string' ||
+        typeof context.suffix !== 'string' ||
+        context.prefix.length > MAX_PROMOTE_CONTEXT_LENGTH ||
+        context.suffix.length > MAX_PROMOTE_CONTEXT_LENGTH ||
         typeof text !== 'string' ||
         !text.trim() ||
         text.length > MAX_PROMOTE_TEXT_LENGTH ||
@@ -265,7 +279,7 @@ export const getPromotionShapes = (
             Math.abs(actual.height - shape.height) * (contentShape.height / 100) <= PROMOTE_SHAPE_TOLERANCE_PX
         );
     };
-    let match: { first: Shape; range: Range; rects: Shape[] } | null = null;
+    let match: { first: Shape; index: number; range: Range; rects: Shape[] } | null = null;
 
     for (let index = fullText.indexOf(text); index !== -1; index = fullText.indexOf(text, index + 1)) {
         const range = toRange(nodes, index, index + text.length);
@@ -276,11 +290,20 @@ export const getPromotionShapes = (
             if (match) {
                 return null;
             }
-            match = { first, range, rects };
+            match = { first, index, range, rects };
         }
     }
 
     if (!match || !isRangeVisible(match.range, match.first, excludeEl)) {
+        return null;
+    }
+
+    const end = match.index + text.length;
+
+    if (
+        fullText.slice(Math.max(0, match.index - MAX_PROMOTE_CONTEXT_LENGTH), match.index) !== context.prefix ||
+        fullText.slice(end, end + MAX_PROMOTE_CONTEXT_LENGTH) !== context.suffix
+    ) {
         return null;
     }
 

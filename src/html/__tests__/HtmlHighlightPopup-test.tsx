@@ -14,6 +14,7 @@ describe('HtmlAnnotator.showHighlightPopup', () => {
     const permissions = { can_create_annotations: true, can_download: true, can_view_annotations: true };
     const shape = { height: 10, width: 100, x: 200, y: 200 };
     let container: HTMLElement;
+    let boundary: HTMLElement;
 
     const getAnnotator = (options: Record<string, unknown> = {}, permissionOverrides = {}): HtmlAnnotator =>
         new HtmlAnnotator({
@@ -33,7 +34,7 @@ describe('HtmlAnnotator.showHighlightPopup', () => {
                 container,
                 onCancel: jest.fn(),
                 onSubmit: jest.fn(),
-                placement: 'top',
+                boundary,
                 shape,
                 ...props,
             });
@@ -53,6 +54,7 @@ describe('HtmlAnnotator.showHighlightPopup', () => {
                 }) as unknown as AnnotationsAPI,
         );
         container = document.createElement('div');
+        boundary = document.createElement('iframe');
         document.body.appendChild(container);
     });
 

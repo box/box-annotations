@@ -232,6 +232,31 @@ describe('html/htmlUtil', () => {
             text: 'Alpha betagamma',
             ...overrides,
         });
+        const getContext = (text: string, occurrence = 0): { prefix: string; suffix: string } => {
+            const clone = contentEl.cloneNode(true) as HTMLElement;
+            clone.querySelectorAll('.ba-PopupPortal, script, noscript').forEach(el => el.remove());
+
+            const body = clone.textContent as string;
+            let index = body.indexOf(text);
+
+            for (let i = 0; i < occurrence; i += 1) {
+                index = body.indexOf(text, index + 1);
+            }
+
+            return {
+                prefix: body.slice(Math.max(0, index - 64), index),
+                suffix: body.slice(index + text.length, index + text.length + 64),
+            };
+        };
+        const promote = (
+            request: { shape?: unknown; text: unknown },
+            occurrence = 0,
+        ): ReturnType<typeof getPromotionShapes> =>
+            getPromotionShapes(
+                contentEl,
+                { context: getContext(String(request.text), occurrence), ...request } as never,
+                getPortal(),
+            );
 
         beforeEach(() => {
             contentEl.innerHTML = `
@@ -242,18 +267,15 @@ describe('html/htmlUtil', () => {
         });
 
         test('should return the fresh shapes of text that spans inline nodes and ignores the popup portal', () => {
-            expect(getPromotionShapes(contentEl, getRequest(), getPortal())).toEqual([{ ...shape, type: 'rect' }]);
+            expect(promote(getRequest())).toEqual([{ ...shape, type: 'rect' }]);
         });
 
         test('should accept a position within the tolerance', () => {
-            expect(
-                getPromotionShapes(contentEl, getRequest({ shape: { ...shape, x: 10.5, y: 10.4 } }), getPortal()),
-            ).not.toBeNull();
+            expect(promote(getRequest({ shape: { ...shape, x: 10.5, y: 10.4 } }))).not.toBeNull();
         });
 
         test('should return the shapes of the local range, not the sender values', () => {
-            const [result] =
-                getPromotionShapes(contentEl, getRequest({ shape: { ...shape, x: 10.5 } }), getPortal()) ?? [];
+            const [result] = promote(getRequest({ shape: { ...shape, x: 10.5 } })) ?? [];
 
             expect(result.x).toBe(10);
         });
@@ -275,7 +297,7 @@ describe('html/htmlUtil', () => {
         ])('should return null for %s', (name, overrides) => {
             const request = getRequest(overrides);
 
-            expect(getPromotionShapes(contentEl, request as never, getPortal())).toBeNull();
+            expect(promote(request as never)).toBeNull();
         });
 
         test('should use the first non-empty rect', () => {
@@ -283,7 +305,7 @@ describe('html/htmlUtil', () => {
             const rect = { bottom: 20, height: 20, left: 100, right: 300, top: 0, width: 200, x: 100, y: 0 } as DOMRect;
             jest.spyOn(Range.prototype, 'getClientRects').mockReturnValueOnce([empty, rect] as unknown as DOMRectList);
 
-            expect(getPromotionShapes(contentEl, getRequest({ shape: { ...shape, y: 0 } }), getPortal())).toEqual([
+            expect(promote(getRequest({ shape: { ...shape, y: 0 } }))).toEqual([
                 { height: 2, type: 'rect', width: 20, x: 10, y: 0 },
             ]);
         });
@@ -291,25 +313,119 @@ describe('html/htmlUtil', () => {
         test('should return null when the text has no rects', () => {
             jest.spyOn(Range.prototype, 'getClientRects').mockReturnValueOnce([] as unknown as DOMRectList);
 
-            expect(getPromotionShapes(contentEl, getRequest(), getPortal())).toBeNull();
+            expect(promote(getRequest())).toBeNull();
         });
 
         test('should return null when the text is invisible', () => {
             (contentEl.querySelector('p') as HTMLElement).style.visibility = 'hidden';
 
-            expect(getPromotionShapes(contentEl, getRequest(), getPortal())).toBeNull();
+            expect(promote(getRequest())).toBeNull();
+        });
+
+        describe('context', () => {
+            const getContextRequest = (context: unknown, overrides = {}): never =>
+                ({ context, shape, text: 'Alpha betagamma', ...overrides }) as never;
+            const promoteWith = (context: unknown, overrides = {}): ReturnType<typeof getPromotionShapes> =>
+                getPromotionShapes(contentEl, getContextRequest(context, overrides), getPortal());
+
+            beforeEach(() => {
+                contentEl.innerHTML = `<p data-top="100">Alpha <b>beta</b>gamma</p><p data-top="300">delta delta</p>`;
+            });
+
+            test('should accept the exact surrounding text, empty at the document start', () => {
+                expect(getContext('Alpha betagamma').prefix).toBe('');
+                expect(promoteWith(getContext('Alpha betagamma'))).not.toBeNull();
+            });
+
+            test('should accept an empty suffix at the document end', () => {
+                const selectedShape = { height: 2, width: 20, x: 16, y: 30 };
+
+                expect(getContext('delta', 1).suffix).toBe('');
+                expect(promoteWith(getContext('delta', 1), { shape: selectedShape, text: 'delta' })).not.toBeNull();
+            });
+
+            test('should bound the context to 64 UTF-16 code units either side', () => {
+                const long = 'x'.repeat(100);
+                contentEl.innerHTML = `<p data-top="500">${long}</p><p data-top="100">Alpha betagamma</p><p data-top="700">${long}</p>`;
+                const context = getContext('Alpha betagamma');
+
+                expect(context.prefix).toHaveLength(64);
+                expect(context.suffix).toHaveLength(64);
+                expect(promoteWith(context)).not.toBeNull();
+                expect(promoteWith({ ...context, prefix: `x${context.prefix}` })).toBeNull();
+                expect(promoteWith({ ...context, suffix: `${context.suffix}x` })).toBeNull();
+                expect(promoteWith({ ...context, prefix: context.prefix.slice(1) })).toBeNull();
+                expect(promoteWith({ ...context, suffix: context.suffix.slice(0, -1) })).toBeNull();
+            });
+
+            test('should reject the same text and position with different surrounding text', () => {
+                contentEl.innerHTML = '<p data-top="100">Total for January</p>';
+                const context = getContext('Total');
+                contentEl.innerHTML = '<p data-top="100">Total for February</p>';
+
+                expect(promoteWith(context, { text: 'Total' })).toBeNull();
+                expect(promoteWith(getContext('Total'), { text: 'Total' })).not.toBeNull();
+            });
+
+            test('should reject the context of another occurrence at that occurrence position', () => {
+                const second = { height: 2, width: 20, x: 16, y: 30 };
+
+                expect(promoteWith(getContext('delta', 0), { shape: second, text: 'delta' })).toBeNull();
+                expect(promoteWith(getContext('delta', 1), { shape: second, text: 'delta' })).not.toBeNull();
+            });
+
+            test('should not let the context rescue two occurrences at one position', () => {
+                contentEl.innerHTML = '<p data-top="300">delta</p><p data-top="300">delta</p>';
+                const repeated = { height: 2, width: 20, x: 10, y: 30 };
+
+                expect(promoteWith(getContext('delta', 0), { shape: repeated, text: 'delta' })).toBeNull();
+                expect(promoteWith(getContext('delta', 1), { shape: repeated, text: 'delta' })).toBeNull();
+            });
+
+            test('should match the body text without script or noscript text', () => {
+                contentEl.innerHTML =
+                    '<p data-top="100">Alpha <script>injected()</script><noscript>fallback</noscript>betagamma</p>';
+
+                expect(promoteWith(getContext('Alpha '), { text: 'Alpha ' })).not.toBeNull();
+                expect(
+                    promoteWith({ prefix: '', suffix: 'injected()fallbackbetagamma' }, { text: 'Alpha ' }),
+                ).toBeNull();
+            });
+
+            test('should not trim or fold the case of the context', () => {
+                const context = getContext('Alpha betagamma');
+                contentEl.innerHTML = '<p data-top="100">Alpha betagamma</p><p data-top="300">Tail text</p>';
+
+                expect(promoteWith({ ...context, suffix: 'tail text' })).toBeNull();
+                expect(promoteWith({ ...context, suffix: ' Tail text' })).toBeNull();
+                expect(promoteWith(getContext('Alpha betagamma'))).not.toBeNull();
+            });
+
+            test.each([
+                ['missing', undefined],
+                ['null', null],
+                ['a string', 'Alpha'],
+                ['without a prefix', { suffix: '' }],
+                ['without a suffix', { prefix: '' }],
+                ['with a non-string prefix', { prefix: 1, suffix: '' }],
+                ['with a non-string suffix', { prefix: '', suffix: [] }],
+                ['with an over-long prefix', { prefix: 'x'.repeat(65), suffix: '' }],
+                ['with an over-long suffix', { prefix: '', suffix: 'x'.repeat(65) }],
+            ])('should return null when the context is %s', (name, context) => {
+                expect(promoteWith(context)).toBeNull();
+            });
         });
 
         describe('repeated text', () => {
             const repeated = { height: 2, width: 20, x: 10, y: 30 };
 
             test.each([
-                ['first', 10],
-                ['second', 16],
-            ])('should promote the %s occurrence the position identifies', (name, x) => {
-                expect(
-                    getPromotionShapes(contentEl, { shape: { ...repeated, x }, text: 'delta' }, getPortal()),
-                ).toEqual([{ ...repeated, type: 'rect', x }]);
+                ['first', 10, 0],
+                ['second', 16, 1],
+            ])('should promote the %s occurrence the position identifies', (name, x, occurrence) => {
+                expect(promote({ shape: { ...repeated, x }, text: 'delta' }, occurrence)).toEqual([
+                    { ...repeated, type: 'rect', x },
+                ]);
             });
 
             test('should measure the position against the fresh content rect', () => {
@@ -322,24 +438,20 @@ describe('html/htmlUtil', () => {
                     y: 0,
                 } as DOMRect);
 
-                expect(
-                    getPromotionShapes(contentEl, { shape: { ...repeated, x: 16 }, text: 'delta' }, getPortal()),
-                ).toBeNull();
-                expect(
-                    getPromotionShapes(contentEl, { shape: { ...repeated, x: 4 }, text: 'delta' }, getPortal()),
-                ).toEqual([{ ...repeated, type: 'rect', x: 4 }]);
+                expect(promote({ shape: { ...repeated, x: 16 }, text: 'delta' })).toBeNull();
+                expect(promote({ shape: { ...repeated, x: 4 }, text: 'delta' })).toEqual([
+                    { ...repeated, type: 'rect', x: 4 },
+                ]);
             });
 
             test('should return null when the position matches neither occurrence', () => {
-                expect(
-                    getPromotionShapes(contentEl, { shape: { ...repeated, x: 13 }, text: 'delta' }, getPortal()),
-                ).toBeNull();
+                expect(promote({ shape: { ...repeated, x: 13 }, text: 'delta' })).toBeNull();
             });
 
             test('should return null when two occurrences share the position', () => {
                 contentEl.innerHTML = '<p data-top="300">delta</p><p data-top="300">delta</p>';
 
-                expect(getPromotionShapes(contentEl, { shape: repeated, text: 'delta' }, getPortal())).toBeNull();
+                expect(promote({ shape: repeated, text: 'delta' })).toBeNull();
             });
 
             test('should return null when a transparent slide stacks a duplicate at the same position', () => {
@@ -348,7 +460,7 @@ describe('html/htmlUtil', () => {
                     <div style="opacity: 0"><p data-top="300">delta</p></div>
                 `;
 
-                expect(getPromotionShapes(contentEl, { shape: repeated, text: 'delta' }, getPortal())).toBeNull();
+                expect(promote({ shape: repeated, text: 'delta' })).toBeNull();
             });
 
             test('should return null when the matching occurrence is the transparent one', () => {
@@ -357,7 +469,7 @@ describe('html/htmlUtil', () => {
                     <div style="opacity: 0"><p data-top="300">delta</p></div>
                 `;
 
-                expect(getPromotionShapes(contentEl, { shape: repeated, text: 'delta' }, getPortal())).toBeNull();
+                expect(promote({ shape: repeated, text: 'delta' })).toBeNull();
             });
 
             test('should return every rect of a wrapped occurrence and no other', () => {
@@ -378,9 +490,7 @@ describe('html/htmlUtil', () => {
                         : [getRect(900, 700, 50)]) as unknown as DOMRectList;
                 });
 
-                expect(
-                    getPromotionShapes(contentEl, { shape: { ...repeated, x: 16 }, text: 'delta' }, getPortal()),
-                ).toEqual([
+                expect(promote({ shape: { ...repeated, x: 16 }, text: 'delta' }, 1)).toEqual([
                     { height: 2, type: 'rect', width: 20, x: 16, y: 30 },
                     { height: 2, type: 'rect', width: 10, x: 0, y: 32 },
                 ]);
@@ -398,24 +508,20 @@ describe('html/htmlUtil', () => {
             });
 
             test('should reject a nested match on a transparent slide even with identical geometry', () => {
-                expect(
-                    getPromotionShapes(contentEl, { shape: slideShape, text: 'Slide two unique' }, getPortal()),
-                ).toBeNull();
+                expect(promote({ shape: slideShape, text: 'Slide two unique' })).toBeNull();
             });
 
             test('should reject text whose own element is transparent', () => {
                 (contentEl.querySelector('b') as HTMLElement).style.opacity = '0';
 
-                expect(getPromotionShapes(contentEl, { shape: slideShape, text: 'unique' }, getPortal())).toBeNull();
+                expect(promote({ shape: slideShape, text: 'unique' })).toBeNull();
             });
 
             test('should accept a nested match on the visible slide', () => {
                 (contentEl.querySelectorAll('.slide')[1] as HTMLElement).style.opacity = '1';
                 (contentEl.querySelector('.active') as HTMLElement).style.opacity = '0';
 
-                expect(
-                    getPromotionShapes(contentEl, { shape: slideShape, text: 'Slide two unique' }, getPortal()),
-                ).not.toBeNull();
+                expect(promote({ shape: slideShape, text: 'Slide two unique' })).not.toBeNull();
             });
 
             test('should reject text covered by another element when the document can hit test', () => {
@@ -424,9 +530,7 @@ describe('html/htmlUtil', () => {
                 document.elementFromPoint = jest.fn().mockReturnValue(cover);
 
                 try {
-                    expect(
-                        getPromotionShapes(contentEl, { shape: slideShape, text: 'Slide two unique' }, getPortal()),
-                    ).toBeNull();
+                    expect(promote({ shape: slideShape, text: 'Slide two unique' })).toBeNull();
                 } finally {
                     delete (document as Partial<Document>).elementFromPoint;
                 }
@@ -436,7 +540,7 @@ describe('html/htmlUtil', () => {
         test('should return null when the content has no size', () => {
             jest.spyOn(contentEl, 'getBoundingClientRect').mockReturnValue({ height: 0, width: 0 } as DOMRect);
 
-            expect(getPromotionShapes(contentEl, getRequest(), getPortal())).toBeNull();
+            expect(promote(getRequest())).toBeNull();
         });
 
         describe('painted text', () => {
@@ -453,7 +557,7 @@ describe('html/htmlUtil', () => {
             test('should return null when a fragment between visible endpoints is transparent', () => {
                 (contentEl.querySelector('b') as HTMLElement).style.opacity = '0';
 
-                expect(getPromotionShapes(contentEl, getRequest(), getPortal())).toBeNull();
+                expect(promote(getRequest())).toBeNull();
             });
 
             const withCheckVisibility = (run: () => void): void => {
@@ -482,7 +586,7 @@ describe('html/htmlUtil', () => {
                 (contentEl.querySelector('b') as HTMLElement).style.display = 'contents';
 
                 withCheckVisibility(() => {
-                    expect(getPromotionShapes(contentEl, getRequest({ text: 'beta' }), getPortal())).not.toBeNull();
+                    expect(promote(getRequest({ text: 'beta' }))).not.toBeNull();
                 });
             });
 
@@ -494,7 +598,7 @@ describe('html/htmlUtil', () => {
                 });
 
                 withCheckVisibility(() => {
-                    expect(getPromotionShapes(contentEl, getRequest({ text: 'beta' }), getPortal())).not.toBeNull();
+                    expect(promote(getRequest({ text: 'beta' }))).not.toBeNull();
                 });
             });
 
@@ -506,7 +610,7 @@ describe('html/htmlUtil', () => {
                 (contentEl.querySelector('b') as HTMLElement).style.display = 'contents';
 
                 withCheckVisibility(() => {
-                    expect(getPromotionShapes(contentEl, getRequest({ text: 'beta' }), getPortal())).toBeNull();
+                    expect(promote(getRequest({ text: 'beta' }))).toBeNull();
                 });
             });
 
@@ -532,7 +636,7 @@ describe('html/htmlUtil', () => {
                     const middle = contentEl.querySelector('b') as HTMLElement;
 
                     withContentVisibility(middle, 'hidden', () => {
-                        expect(getPromotionShapes(contentEl, getRequest(), getPortal())).toBeNull();
+                        expect(promote(getRequest())).toBeNull();
                     });
                 });
 
@@ -540,7 +644,7 @@ describe('html/htmlUtil', () => {
                     const middle = contentEl.querySelector('b') as HTMLElement;
 
                     withContentVisibility(middle, 'auto', () => {
-                        expect(getPromotionShapes(contentEl, getRequest(), getPortal())).not.toBeNull();
+                        expect(promote(getRequest())).not.toBeNull();
                     });
                 });
 
@@ -549,7 +653,7 @@ describe('html/htmlUtil', () => {
                     middle.style.display = 'contents';
 
                     withContentVisibility(middle, 'hidden', () => {
-                        expect(getPromotionShapes(contentEl, getRequest(), getPortal())).not.toBeNull();
+                        expect(promote(getRequest())).not.toBeNull();
                     });
                 });
             });
@@ -560,7 +664,7 @@ describe('html/htmlUtil', () => {
                 paragraph.appendChild(cover);
 
                 withHit(cover, () => {
-                    expect(getPromotionShapes(contentEl, getRequest(), getPortal())).toBeNull();
+                    expect(promote(getRequest())).toBeNull();
                 });
             });
 
@@ -569,7 +673,7 @@ describe('html/htmlUtil', () => {
                 ['the element that holds the selection', 'p'],
             ])('should accept a hit on %s', (name, selector) => {
                 withHit(contentEl.querySelector(selector), () => {
-                    expect(getPromotionShapes(contentEl, getRequest(), getPortal())).not.toBeNull();
+                    expect(promote(getRequest())).not.toBeNull();
                 });
             });
         });

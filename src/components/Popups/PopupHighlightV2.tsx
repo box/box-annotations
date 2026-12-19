@@ -7,14 +7,16 @@ import messages from './messages';
 import PopupBase from './PopupBase';
 import PopupToolbar from './PopupToolbar';
 import useOutsideEvent from '../../common/useOutsideEvent';
+import { Box, choosePlacement, Placement, POPUP_OFFSET } from './popupPlacement';
 import { clientBoundingRect, Options } from './Popper';
 import { Shape } from '../../@types/model';
 import './PopupHighlightV2.scss';
 
 export type Props = {
+    avoid?: HTMLElement;
+    boundary?: HTMLElement;
     onCancel?: () => void;
     onSubmit?: () => void;
-    placement?: 'bottom' | 'top';
     shape: Shape;
     submitOnEnter?: boolean;
 };
@@ -36,7 +38,7 @@ const options: Partial<Options> = {
         {
             name: 'offset',
             options: {
-                offset: [0, 8],
+                offset: [0, POPUP_OFFSET],
             },
         },
         {
@@ -49,20 +51,75 @@ const options: Partial<Options> = {
     placement: 'bottom',
 };
 
+const getBox = (el: Element): Box => {
+    const { bottom, left, right, top } = el.getBoundingClientRect();
+
+    return { bottom, left, right, top };
+};
+
+const getClip = (boundary: HTMLElement): Box => {
+    const { bottom, left, right, top } = getBox(boundary);
+    const { clientHeight, clientWidth } = boundary.ownerDocument.documentElement;
+
+    return {
+        bottom: Math.min(bottom, clientHeight),
+        left: Math.max(left, 0),
+        right: Math.min(right, clientWidth),
+        top: Math.max(top, 0),
+    };
+};
+
 export default function PopupHighlightV2({
+    avoid,
+    boundary,
     onCancel = noop,
     onSubmit = noop,
-    placement = 'bottom',
     shape,
     submitOnEnter = true,
 }: Props): JSX.Element {
     const intl = useIntl();
     const toolbarRef = React.useRef<HTMLDivElement>(null);
     const { height, width, x, y } = shape;
-    const popperOptions = React.useMemo(
-        () => (placement === 'bottom' ? options : { ...options, placement }),
-        [placement],
-    );
+    const [placement, setPlacement] = React.useState<Placement>('bottom');
+    const isMeasured = !!boundary || !!avoid;
+    const popperOptions = React.useMemo<Partial<Options>>(() => {
+        if (!isMeasured) {
+            return options;
+        }
+
+        return {
+            modifiers: [
+                ...(options.modifiers ?? []).filter(({ name }) => name !== 'preventOverflow'),
+                { name: 'flip', enabled: false },
+                {
+                    name: 'preventOverflow',
+                    options: { boundary: boundary ?? 'clippingParents', padding: 5 },
+                },
+                {
+                    name: 'measuredPlacement',
+                    enabled: true,
+                    phase: 'afterWrite',
+                    fn: ({ state }) => {
+                        const popup = state.elements.popper.getBoundingClientRect();
+                        const referenceEl = state.elements.reference as Element;
+                        const viewport = state.elements.popper.ownerDocument.documentElement;
+
+                        setPlacement(
+                            choosePlacement({
+                                avoid: avoid ? getBox(avoid) : null,
+                                clip: boundary
+                                    ? getClip(boundary)
+                                    : { bottom: viewport.clientHeight, left: 0, right: viewport.clientWidth, top: 0 },
+                                popup: { height: popup.height, left: popup.left, width: popup.width },
+                                reference: getBox(referenceEl),
+                            }),
+                        );
+                    },
+                },
+            ],
+            placement,
+        };
+    }, [avoid, boundary, isMeasured, placement]);
 
     const reference = {
         getBoundingClientRect: () => clientBoundingRect(height, width, x, y),
