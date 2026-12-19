@@ -798,6 +798,23 @@ describe('html/htmlUtil', () => {
                 });
             });
 
+            test('should accept an ancestor hit for text that excludes itself from pointer hit testing', () => {
+                contentEl.innerHTML = `
+                    <p data-top="100"><span style="pointer-events: none">Alpha betagamma</span></p>
+                    <div class="ba-PopupPortal"><span>Alpha betagamma</span></div>
+                `;
+
+                withHit(contentEl.querySelector('p'), () => {
+                    expect(promote(getRequest())).not.toBeNull();
+                });
+            });
+
+            test('should return null for display: none text when checkVisibility is unavailable', () => {
+                (contentEl.querySelector('b') as HTMLElement).style.display = 'none';
+
+                expect(promote(getRequest())).toBeNull();
+            });
+
             test('should return null when a clipped element lets an ancestor take the hit', () => {
                 withHit(contentEl, () => {
                     expect(promote(getRequest())).toBeNull();

@@ -209,6 +209,7 @@ const isElementPainted = (el: Element, view: Window): boolean => {
 
         if (
             parseFloat(style.opacity) === 0 ||
+            style.display === 'none' ||
             (style.display !== 'contents' && style.getPropertyValue('content-visibility') === 'hidden')
         ) {
             return false;
@@ -240,6 +241,7 @@ const isRangeVisible = (range: Range, excludeEl?: HTMLElement | null): boolean =
 
     return textNodes.every(node => {
         const boxEl = getBoxElement(node.parentElement as Element, view);
+        const isHittable = !!boxEl && view.getComputedStyle(boxEl).pointerEvents !== 'none';
         const nodeRange = doc.createRange();
 
         nodeRange.setStart(node, node === startContainer ? startOffset : 0);
@@ -256,7 +258,7 @@ const isRangeVisible = (range: Range, excludeEl?: HTMLElement | null): boolean =
                 return true;
             }
 
-            return hit.contains(node) && !!boxEl?.contains(hit);
+            return hit.contains(node) && (!isHittable || !!boxEl?.contains(hit));
         });
     });
 };
