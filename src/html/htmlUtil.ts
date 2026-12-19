@@ -1,6 +1,6 @@
 import { combineRects, getShapeRelativeToContainer } from '../highlight/highlightUtil';
 import { getShape, SelectionArg } from '../store/highlight/actions';
-import { Position, Rect, TargetHighlight } from '../@types';
+import { Position, Rect, Shape, TargetHighlight } from '../@types';
 
 export const HTML_LOCATION = 1;
 
@@ -9,9 +9,16 @@ type TextNodeOffset = {
     start: number;
 };
 
-const getTextNodes = (contentEl: HTMLElement, excludeEl?: HTMLElement | null): TextNodeOffset[] => {
+const getTextNodes = (
+    contentEl: HTMLElement,
+    excludeEl?: HTMLElement | null,
+    skipScripts = false,
+): TextNodeOffset[] => {
     const walker = contentEl.ownerDocument.createTreeWalker(contentEl, NodeFilter.SHOW_TEXT, {
-        acceptNode: node => (excludeEl?.contains(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+        acceptNode: node =>
+            excludeEl?.contains(node) || (skipScripts && node.parentElement?.closest('script, noscript'))
+                ? NodeFilter.FILTER_REJECT
+                : NodeFilter.FILTER_ACCEPT,
     });
     const nodes: TextNodeOffset[] = [];
     let start = 0;
@@ -87,14 +94,13 @@ export type HighlightSnapshot = {
     nodes: TextNodeOffset[];
 };
 
-export const createHighlightSnapshot = (contentEl: HTMLElement, excludeEl?: HTMLElement | null): HighlightSnapshot => {
-    const nodes = getTextNodes(contentEl, excludeEl);
+const toSnapshot = (nodes: TextNodeOffset[]): HighlightSnapshot => ({
+    fullText: nodes.map(({ node }) => node.data).join(''),
+    nodes,
+});
 
-    return {
-        fullText: nodes.map(({ node }) => node.data).join(''),
-        nodes,
-    };
-};
+export const createHighlightSnapshot = (contentEl: HTMLElement, excludeEl?: HTMLElement | null): HighlightSnapshot =>
+    toSnapshot(getTextNodes(contentEl, excludeEl));
 
 export const getHighlightShapes = (
     contentEl: HTMLElement,
@@ -126,6 +132,224 @@ export const getHighlightShapes = (
     const getDistance = ([{ x, y }]: Rect[]): number => Math.hypot(x - storedX, y - storedY);
 
     return matches.reduce((best, matchShapes) => (getDistance(matchShapes) < getDistance(best) ? matchShapes : best));
+};
+
+export const MAX_PROMOTE_TEXT_LENGTH = 4096;
+
+export const MAX_PROMOTE_CONTEXT_LENGTH = 64;
+
+export type PromotionContext = {
+    prefix: string;
+    suffix: string;
+};
+
+const PROMOTE_SHAPE_TOLERANCE_PX = 8;
+
+const PROMOTE_SHAPE_EPSILON_PX = 1e-6;
+
+const PROMOTE_ORIGIN_TIE_PX = 1;
+
+const isFiniteIn = (value: unknown, min: number, max: number): value is number =>
+    typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+
+const getSelectedTextNodes = (range: Range): Text[] => {
+    const { commonAncestorContainer: root, endContainer, endOffset, startContainer, startOffset } = range;
+    const candidates: Text[] = [];
+
+    if (root.nodeType === Node.TEXT_NODE) {
+        candidates.push(root as Text);
+    } else {
+        const walker = root.ownerDocument?.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+
+        for (let node = walker?.nextNode(); node; node = walker?.nextNode()) {
+            if (range.intersectsNode(node)) {
+                candidates.push(node as Text);
+            }
+        }
+    }
+
+    return candidates.filter(node => {
+        const from = node === startContainer ? startOffset : 0;
+        const to = node === endContainer ? endOffset : node.data.length;
+
+        return !!node.data.slice(from, to).trim();
+    });
+};
+
+// display: contents generates no box, so checkVisibility reports false for it even when its text is painted
+const getBoxElement = (el: Element, view: Window): Element | null => {
+    let current: Element | null = el;
+
+    while (current && view.getComputedStyle(current).display === 'contents') {
+        current = current.parentElement;
+    }
+
+    return current;
+};
+
+const isElementPainted = (el: Element, view: Window): boolean => {
+    const boxEl = getBoxElement(el, view);
+
+    if (!boxEl) {
+        return false;
+    }
+
+    if (typeof boxEl.checkVisibility === 'function' && !boxEl.checkVisibility({ checkOpacity: true })) {
+        return false;
+    }
+
+    const { visibility } = view.getComputedStyle(el);
+
+    if (visibility === 'hidden' || visibility === 'collapse') {
+        return false;
+    }
+
+    for (let current: Element | null = el; current; current = current.parentElement) {
+        const style = view.getComputedStyle(current);
+
+        if (
+            parseFloat(style.opacity) === 0 ||
+            style.display === 'none' ||
+            (style.display !== 'contents' && style.getPropertyValue('content-visibility') === 'hidden')
+        ) {
+            return false;
+        }
+    }
+
+    return true;
+};
+
+const isRangeVisible = (range: Range, excludeEl?: HTMLElement | null): boolean => {
+    const doc = range.startContainer.ownerDocument;
+    const view = doc?.defaultView;
+
+    if (!doc || !view) {
+        return false;
+    }
+
+    const { endContainer, endOffset, startContainer, startOffset } = range;
+    const textNodes = getSelectedTextNodes(range);
+    const elements = new Set(textNodes.map(node => node.parentElement));
+
+    if (!textNodes.length || !Array.from(elements).every(el => !!el && isElementPainted(el, view))) {
+        return false;
+    }
+
+    if (typeof doc.elementFromPoint !== 'function') {
+        return true;
+    }
+
+    return textNodes.every(node => {
+        const boxEl = getBoxElement(node.parentElement as Element, view);
+        const isHittable = !!boxEl && view.getComputedStyle(boxEl).pointerEvents !== 'none';
+        const nodeRange = doc.createRange();
+
+        nodeRange.setStart(node, node === startContainer ? startOffset : 0);
+        nodeRange.setEnd(node, node === endContainer ? endOffset : node.data.length);
+
+        return Array.from(nodeRange.getClientRects()).every(rect => {
+            if (!rect.width || !rect.height) {
+                return true;
+            }
+
+            const hit = doc.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+
+            if (!hit || excludeEl?.contains(hit) || view.getComputedStyle(hit).pointerEvents === 'none') {
+                return true;
+            }
+
+            return hit.contains(node) && (!isHittable || !!boxEl?.contains(hit));
+        });
+    });
+};
+
+export const getPromotionShapes = (
+    contentEl: HTMLElement,
+    { context, shape, text }: { context: PromotionContext; shape: Shape; text: string },
+    excludeEl?: HTMLElement | null,
+): Rect[] | null => {
+    if (
+        typeof context?.prefix !== 'string' ||
+        typeof context.suffix !== 'string' ||
+        context.prefix.length > MAX_PROMOTE_CONTEXT_LENGTH ||
+        context.suffix.length > MAX_PROMOTE_CONTEXT_LENGTH ||
+        typeof text !== 'string' ||
+        !text.trim() ||
+        text.length > MAX_PROMOTE_TEXT_LENGTH ||
+        !shape ||
+        !isFiniteIn(shape.x, 0, 100) ||
+        !isFiniteIn(shape.y, 0, 100) ||
+        !isFiniteIn(shape.width, 0, 100) ||
+        !isFiniteIn(shape.height, 0, 100) ||
+        !shape.width ||
+        !shape.height
+    ) {
+        return null;
+    }
+
+    const contentShape = getShape(contentEl.getBoundingClientRect());
+
+    if (!contentEl.isConnected || !contentShape.width || !contentShape.height) {
+        return null;
+    }
+
+    const { fullText, nodes } = toSnapshot(getTextNodes(contentEl, excludeEl, true));
+    const isNear = (actual: number, expected: number): boolean =>
+        Math.abs(actual - expected) <= PROMOTE_SHAPE_TOLERANCE_PX + PROMOTE_SHAPE_EPSILON_PX;
+    const isPositionMatch = (rect: Shape): boolean =>
+        isNear(rect.x, contentShape.x + (shape.x * contentShape.width) / 100) &&
+        isNear(rect.y, contentShape.y + (shape.y * contentShape.height) / 100) &&
+        isNear(rect.width, (shape.width * contentShape.width) / 100) &&
+        isNear(rect.height, (shape.height * contentShape.height) / 100);
+    const origins: Shape[] = [];
+    let match: { first: Shape; index: number; range: Range; rects: Shape[] } | null = null;
+
+    for (let index = fullText.indexOf(text); index !== -1; index = fullText.indexOf(text, index + 1)) {
+        const range = toRange(nodes, index, index + text.length);
+        const rects = range ? Array.from(range.getClientRects(), getShape) : [];
+        const first = rects.find(rect => rect.width && rect.height);
+
+        if (first && range?.toString() === text) {
+            origins.push(first);
+        }
+
+        if (range && first && isPositionMatch(first) && range.toString() === text) {
+            if (match) {
+                return null;
+            }
+            match = { first, index, range, rects };
+        }
+    }
+
+    // The saved-highlight reader ranks occurrences by origin alone, so another occurrence at the same origin could be read back instead
+    const { first: chosen } = match ?? {};
+    const isOriginShared =
+        !!chosen &&
+        origins.filter(
+            origin =>
+                Math.abs(origin.x - chosen.x) <= PROMOTE_ORIGIN_TIE_PX &&
+                Math.abs(origin.y - chosen.y) <= PROMOTE_ORIGIN_TIE_PX,
+        ).length > 1;
+
+    if (!match || isOriginShared || !isRangeVisible(match.range, excludeEl)) {
+        return null;
+    }
+
+    const end = match.index + text.length;
+
+    if (
+        fullText.slice(Math.max(0, match.index - MAX_PROMOTE_CONTEXT_LENGTH), match.index) !== context.prefix ||
+        fullText.slice(end, end + MAX_PROMOTE_CONTEXT_LENGTH) !== context.suffix
+    ) {
+        return null;
+    }
+
+    const shapes = combineRects(match.rects).map(rect => ({
+        ...getShapeRelativeToContainer(rect, contentShape),
+        type: 'rect' as const,
+    }));
+
+    return shapes.length ? shapes : null;
 };
 
 export const getFrameOffset = (ownerDocument: Document): Position => {

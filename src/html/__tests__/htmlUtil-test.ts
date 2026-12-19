@@ -3,6 +3,7 @@ import {
     findTextRanges,
     getFrameOffset,
     getHighlightShapes,
+    getPromotionShapes,
     getScrollParent,
     getSelection,
     scrollWindowToLocation,
@@ -221,6 +222,631 @@ describe('html/htmlUtil', () => {
 
         test.each([undefined, '', 'missing'])('should return null when the text is %p', text => {
             expect(getHighlightShapes(contentEl, getTarget({ text }), getPortal())).toBeNull();
+        });
+
+        describe('with script text inside a saved quote', () => {
+            beforeEach(() => {
+                contentEl.innerHTML = '<p data-top="100">Alpha <script>injected()</script>beta</p>';
+            });
+
+            test('should keep matching a quote that spans the script text', () => {
+                const text = 'Alpha injected()beta';
+
+                expect(findTextRanges(contentEl, text)).toHaveLength(1);
+                expect(getHighlightShapes(contentEl, getTarget({ text }))).toEqual([
+                    { height: 2, type: 'rect', width: 20, x: 10, y: 10 },
+                ]);
+                expect(createHighlightSnapshot(contentEl).fullText).toBe(text);
+            });
+
+            test('should not match a quote that skips the script text', () => {
+                expect(findTextRanges(contentEl, 'Alpha beta')).toHaveLength(0);
+            });
+        });
+    });
+
+    describe('getPromotionShapes()', () => {
+        const shape = { height: 2, width: 20, x: 10, y: 10 };
+        const getRequest = (overrides = {}): { shape: typeof shape; text: string } => ({
+            shape,
+            text: 'Alpha betagamma',
+            ...overrides,
+        });
+        const getContext = (text: string, occurrence = 0): { prefix: string; suffix: string } => {
+            const clone = contentEl.cloneNode(true) as HTMLElement;
+            clone.querySelectorAll('.ba-PopupPortal, script, noscript').forEach(el => el.remove());
+
+            const body = clone.textContent as string;
+            let index = body.indexOf(text);
+
+            for (let i = 0; i < occurrence; i += 1) {
+                index = body.indexOf(text, index + 1);
+            }
+
+            return {
+                prefix: body.slice(Math.max(0, index - 64), index),
+                suffix: body.slice(index + text.length, index + text.length + 64),
+            };
+        };
+        const promote = (
+            request: { shape?: unknown; text: unknown },
+            occurrence = 0,
+        ): ReturnType<typeof getPromotionShapes> =>
+            getPromotionShapes(
+                contentEl,
+                { context: getContext(String(request.text), occurrence), ...request } as never,
+                getPortal(),
+            );
+
+        beforeEach(() => {
+            contentEl.innerHTML = `
+                <p data-top="100">Alpha <b>beta</b>gamma</p>
+                <p data-top="300">delta delta</p>
+                <div class="ba-PopupPortal"><span>Alpha betagamma</span></div>
+            `;
+        });
+
+        test('should return the fresh shapes of text that spans inline nodes and ignores the popup portal', () => {
+            expect(promote(getRequest())).toEqual([{ ...shape, type: 'rect' }]);
+        });
+
+        test('should accept a position within the tolerance', () => {
+            expect(promote(getRequest({ shape: { ...shape, x: 10.5, y: 10.4 } }))).not.toBeNull();
+        });
+
+        test('should return the shapes of the local range, not the sender values', () => {
+            const [result] = promote(getRequest({ shape: { ...shape, x: 10.5 } })) ?? [];
+
+            expect(result.x).toBe(10);
+        });
+
+        test.each([
+            ['repeated text at another position', { text: 'delta' }],
+            ['missing text', { text: 'nothing' }],
+            ['empty text', { text: '' }],
+            ['blank text', { text: '   ' }],
+            ['non-string text', { text: 5 }],
+            ['over-long text', { text: 'a'.repeat(4097) }],
+            ['missing shape', { shape: undefined }],
+            ['NaN shape', { shape: { ...shape, x: NaN } }],
+            ['out-of-range shape', { shape: { ...shape, width: 101 } }],
+            ['negative shape', { shape: { ...shape, y: -1 } }],
+            ['zero-size shape', { shape: { ...shape, height: 0 } }],
+            ['mismatched position', { shape: { ...shape, x: 40 } }],
+            ['mismatched size', { shape: { ...shape, height: 10 } }],
+        ])('should return null for %s', (name, overrides) => {
+            const request = getRequest(overrides);
+
+            expect(promote(request as never)).toBeNull();
+        });
+
+        test('should use the first non-empty rect', () => {
+            const empty = { bottom: 0, height: 0, left: 0, right: 0, top: 0, width: 0, x: 0, y: 0 } as DOMRect;
+            const rect = { bottom: 20, height: 20, left: 100, right: 300, top: 0, width: 200, x: 100, y: 0 } as DOMRect;
+            jest.spyOn(Range.prototype, 'getClientRects').mockReturnValueOnce([empty, rect] as unknown as DOMRectList);
+
+            expect(promote(getRequest({ shape: { ...shape, y: 0 } }))).toEqual([
+                { height: 2, type: 'rect', width: 20, x: 10, y: 0 },
+            ]);
+        });
+
+        test('should return null when the text has no rects', () => {
+            jest.spyOn(Range.prototype, 'getClientRects').mockReturnValueOnce([] as unknown as DOMRectList);
+
+            expect(promote(getRequest())).toBeNull();
+        });
+
+        test('should return null when the text is invisible', () => {
+            (contentEl.querySelector('p') as HTMLElement).style.visibility = 'hidden';
+
+            expect(promote(getRequest())).toBeNull();
+        });
+
+        describe('context', () => {
+            const getContextRequest = (context: unknown, overrides = {}): never =>
+                ({ context, shape, text: 'Alpha betagamma', ...overrides }) as never;
+            const promoteWith = (context: unknown, overrides = {}): ReturnType<typeof getPromotionShapes> =>
+                getPromotionShapes(contentEl, getContextRequest(context, overrides), getPortal());
+
+            beforeEach(() => {
+                contentEl.innerHTML = `<p data-top="100">Alpha <b>beta</b>gamma</p><p data-top="300">delta delta</p>`;
+            });
+
+            test('should accept the exact surrounding text, empty at the document start', () => {
+                expect(getContext('Alpha betagamma').prefix).toBe('');
+                expect(promoteWith(getContext('Alpha betagamma'))).not.toBeNull();
+            });
+
+            test('should accept an empty suffix at the document end', () => {
+                const selectedShape = { height: 2, width: 20, x: 16, y: 30 };
+
+                expect(getContext('delta', 1).suffix).toBe('');
+                expect(promoteWith(getContext('delta', 1), { shape: selectedShape, text: 'delta' })).not.toBeNull();
+            });
+
+            test('should bound the context to 64 UTF-16 code units either side', () => {
+                const emoji = '😀'.repeat(31);
+                contentEl.innerHTML = `<p data-top="500">P${emoji}ab</p><p data-top="100">Alpha betagamma</p><p data-top="700">cd${emoji}S</p>`;
+                const context = getContext('Alpha betagamma');
+
+                expect(context).toEqual({ prefix: `${emoji}ab`, suffix: `cd${emoji}` });
+                expect(context.prefix).toHaveLength(64);
+                expect(context.suffix).toHaveLength(64);
+                expect(promoteWith(context)).not.toBeNull();
+                expect(promoteWith({ ...context, prefix: `x${context.prefix}` })).toBeNull();
+                expect(promoteWith({ ...context, suffix: `${context.suffix}x` })).toBeNull();
+                expect(promoteWith({ ...context, prefix: context.prefix.slice(1) })).toBeNull();
+                expect(promoteWith({ ...context, suffix: context.suffix.slice(0, -1) })).toBeNull();
+            });
+
+            test('should reject the same text and position with different surrounding text', () => {
+                contentEl.innerHTML = '<p data-top="100">Total for January</p>';
+                const context = getContext('Total');
+                contentEl.innerHTML = '<p data-top="100">Total for February</p>';
+
+                expect(promoteWith(context, { text: 'Total' })).toBeNull();
+                expect(promoteWith(getContext('Total'), { text: 'Total' })).not.toBeNull();
+            });
+
+            test('should reject the context of another occurrence at that occurrence position', () => {
+                const second = { height: 2, width: 20, x: 16, y: 30 };
+
+                expect(promoteWith(getContext('delta', 0), { shape: second, text: 'delta' })).toBeNull();
+                expect(promoteWith(getContext('delta', 1), { shape: second, text: 'delta' })).not.toBeNull();
+            });
+
+            test('should not let the context rescue two occurrences at one position', () => {
+                contentEl.innerHTML = '<p data-top="300">delta</p><p data-top="300">delta</p>';
+                const repeated = { height: 2, width: 20, x: 10, y: 30 };
+
+                expect(promoteWith(getContext('delta', 0), { shape: repeated, text: 'delta' })).toBeNull();
+                expect(promoteWith(getContext('delta', 1), { shape: repeated, text: 'delta' })).toBeNull();
+            });
+
+            test('should match the body text without script or noscript text', () => {
+                contentEl.innerHTML =
+                    '<p data-top="100">Alpha <script>injected()</script><noscript>fallback</noscript>betagamma</p>';
+
+                expect(promoteWith(getContext('Alpha '), { text: 'Alpha ' })).not.toBeNull();
+                expect(
+                    promoteWith({ prefix: '', suffix: 'injected()fallbackbetagamma' }, { text: 'Alpha ' }),
+                ).toBeNull();
+            });
+
+            test('should not trim or fold the case of the context', () => {
+                const context = getContext('Alpha betagamma');
+                contentEl.innerHTML = '<p data-top="100">Alpha betagamma</p><p data-top="300">Tail text</p>';
+
+                expect(promoteWith({ ...context, suffix: 'tail text' })).toBeNull();
+                expect(promoteWith({ ...context, suffix: ' Tail text' })).toBeNull();
+                expect(promoteWith(getContext('Alpha betagamma'))).not.toBeNull();
+            });
+
+            test.each([
+                ['missing', undefined],
+                ['null', null],
+                ['a string', 'Alpha'],
+                ['without a prefix', { suffix: '' }],
+                ['without a suffix', { prefix: '' }],
+                ['with a non-string prefix', { prefix: 1, suffix: '' }],
+                ['with a non-string suffix', { prefix: '', suffix: [] }],
+                ['with an over-long prefix', { prefix: 'x'.repeat(65), suffix: '' }],
+                ['with an over-long suffix', { prefix: '', suffix: 'x'.repeat(65) }],
+            ])('should return null when the context is %s', (name, context) => {
+                expect(promoteWith(context)).toBeNull();
+            });
+        });
+
+        describe('position tolerance', () => {
+            test.each([
+                ['x', { x: 10.8 }],
+                ['y', { y: 10.8 }],
+                ['width', { width: 20.8 }],
+                ['height', { height: 2.8 }],
+            ])('should accept %s off by exactly 8px', (name, change) => {
+                expect(promote(getRequest({ shape: { ...shape, ...change } }))).not.toBeNull();
+            });
+
+            test.each([
+                ['x', { x: 10.9 }],
+                ['y', { y: 10.9 }],
+                ['width', { width: 20.9 }],
+                ['height', { height: 2.9 }],
+            ])('should reject %s off by 9px', (name, change) => {
+                expect(promote(getRequest({ shape: { ...shape, ...change } }))).toBeNull();
+            });
+
+            test('should reject a move toward the content edge that the percentage clamp would hide', () => {
+                jest.spyOn(contentEl, 'getBoundingClientRect').mockReturnValue({
+                    height: 1000,
+                    left: 140,
+                    top: 0,
+                    width: 1000,
+                    x: 140,
+                    y: 0,
+                } as DOMRect);
+
+                expect(promote(getRequest({ shape: { ...shape, x: 0 } }))).toBeNull();
+            });
+
+            test('should accept a selection at the content edge that has not moved', () => {
+                jest.spyOn(contentEl, 'getBoundingClientRect').mockReturnValue({
+                    height: 1000,
+                    left: 100,
+                    top: 0,
+                    width: 1000,
+                    x: 100,
+                    y: 0,
+                } as DOMRect);
+
+                expect(promote(getRequest({ shape: { ...shape, x: 0 } }))).not.toBeNull();
+            });
+        });
+
+        describe('every selected line', () => {
+            const firstLine = { bottom: 120, height: 20, left: 100, right: 300, top: 100, width: 200, x: 100, y: 100 };
+            const secondLine = { ...firstLine, bottom: 160, top: 140, y: 140 };
+            const paragraph = (): HTMLElement => contentEl.querySelector('p') as HTMLElement;
+
+            beforeEach(() => {
+                contentEl.innerHTML = `
+                    <p data-top="100">Alpha betagamma</p>
+                    <div class="ba-PopupPortal"><span>Alpha betagamma</span></div>
+                `;
+            });
+
+            const withLines = (cover: Element, run: () => void): void => {
+                jest.spyOn(Range.prototype, 'getClientRects').mockReturnValue([
+                    firstLine,
+                    secondLine,
+                ] as unknown as DOMRectList);
+                document.elementFromPoint = jest.fn((x: number, y: number) => (y > 130 ? cover : paragraph()));
+
+                try {
+                    run();
+                } finally {
+                    delete (document as Partial<Document>).elementFromPoint;
+                }
+            };
+
+            test('should return null when an element covers a later line', () => {
+                withLines(document.createElement('span'), () => {
+                    expect(promote(getRequest())).toBeNull();
+                });
+            });
+
+            test('should accept when every line is hit by the selected text', () => {
+                withLines(paragraph(), () => {
+                    expect(promote(getRequest())).not.toBeNull();
+                });
+            });
+        });
+
+        describe('repeated text', () => {
+            const repeated = { height: 2, width: 20, x: 10, y: 30 };
+
+            test.each([
+                ['first', 10, 0],
+                ['second', 16, 1],
+            ])('should promote the %s occurrence the position identifies', (name, x, occurrence) => {
+                expect(promote({ shape: { ...repeated, x }, text: 'delta' }, occurrence)).toEqual([
+                    { ...repeated, type: 'rect', x },
+                ]);
+            });
+
+            test('should measure the position against the fresh content rect', () => {
+                jest.spyOn(contentEl, 'getBoundingClientRect').mockReturnValue({
+                    height: 1000,
+                    left: 60,
+                    top: 0,
+                    width: 1000,
+                    x: 60,
+                    y: 0,
+                } as DOMRect);
+
+                expect(promote({ shape: { ...repeated, x: 16 }, text: 'delta' }, 1)).toBeNull();
+                expect(promote({ shape: { ...repeated, x: 4 }, text: 'delta' })).toEqual([
+                    { ...repeated, type: 'rect', x: 4 },
+                ]);
+            });
+
+            test('should return null when the position matches neither occurrence', () => {
+                expect(promote({ shape: { ...repeated, x: 13 }, text: 'delta' })).toBeNull();
+            });
+
+            test('should return null when another occurrence shares the origin at a different size', () => {
+                contentEl.innerHTML = '<p data-top="300">delta</p><p data-top="300">delta</p>';
+                jest.spyOn(Range.prototype, 'getClientRects').mockImplementation(function getClientRects(this: Range) {
+                    const rect = { bottom: 320, height: 20, left: 100, top: 300, x: 100, y: 300 };
+                    const isFirst = this.startContainer === contentEl.firstElementChild?.firstChild;
+
+                    return [
+                        { ...rect, right: isFirst ? 400 : 300, width: isFirst ? 300 : 200 },
+                    ] as unknown as DOMRectList;
+                });
+
+                expect(promote({ shape: { ...repeated, width: 20 }, text: 'delta' }, 1)).toBeNull();
+            });
+
+            test('should return null when two occurrences share the position', () => {
+                contentEl.innerHTML = '<p data-top="300">delta</p><p data-top="300">delta</p>';
+
+                expect(promote({ shape: repeated, text: 'delta' })).toBeNull();
+            });
+
+            test('should return null when a transparent slide stacks a duplicate at the same position', () => {
+                contentEl.innerHTML = `
+                    <div style="opacity: 1"><p data-top="300">delta</p></div>
+                    <div style="opacity: 0"><p data-top="300">delta</p></div>
+                `;
+
+                expect(promote({ shape: repeated, text: 'delta' })).toBeNull();
+            });
+
+            test('should return null when the matching occurrence is the transparent one', () => {
+                contentEl.innerHTML = `
+                    <div style="opacity: 1"><p data-top="500">delta</p></div>
+                    <div style="opacity: 0"><p data-top="300">delta</p></div>
+                `;
+
+                expect(promote({ shape: repeated, text: 'delta' }, 1)).toBeNull();
+            });
+
+            test('should return every rect of a wrapped occurrence and no other', () => {
+                const getRect = (left: number, top: number, width: number): DOMRect =>
+                    ({
+                        bottom: top + 20,
+                        height: 20,
+                        left,
+                        right: left + width,
+                        top,
+                        width,
+                        x: left,
+                        y: top,
+                    }) as DOMRect;
+                jest.spyOn(Range.prototype, 'getClientRects').mockImplementation(function getClientRects(this: Range) {
+                    return (this.startOffset === 6
+                        ? [getRect(160, 300, 200), getRect(0, 320, 100)]
+                        : [getRect(900, 700, 50)]) as unknown as DOMRectList;
+                });
+
+                expect(promote({ shape: { ...repeated, x: 16 }, text: 'delta' }, 1)).toEqual([
+                    { height: 2, type: 'rect', width: 20, x: 16, y: 30 },
+                    { height: 2, type: 'rect', width: 10, x: 0, y: 32 },
+                ]);
+            });
+        });
+
+        describe('stacked slides', () => {
+            const slideShape = { height: 2, width: 20, x: 10, y: 10 };
+
+            beforeEach(() => {
+                contentEl.innerHTML = `
+                    <div class="slide active" style="opacity: 1"><p data-top="100">Slide one</p></div>
+                    <div class="slide" style="opacity: 0"><p data-top="100">Slide <em>two <b>unique</b></em></p></div>
+                `;
+            });
+
+            test('should reject a nested match on a transparent slide even with identical geometry', () => {
+                expect(promote({ shape: slideShape, text: 'Slide two unique' })).toBeNull();
+            });
+
+            test('should reject text whose own element is transparent', () => {
+                (contentEl.querySelectorAll('.slide')[1] as HTMLElement).style.opacity = '1';
+
+                expect(promote({ shape: slideShape, text: 'unique' })).not.toBeNull();
+
+                (contentEl.querySelector('b') as HTMLElement).style.opacity = '0';
+
+                expect(promote({ shape: slideShape, text: 'unique' })).toBeNull();
+            });
+
+            test('should accept a nested match on the visible slide', () => {
+                (contentEl.querySelectorAll('.slide')[1] as HTMLElement).style.opacity = '1';
+                (contentEl.querySelector('.active') as HTMLElement).style.opacity = '0';
+
+                expect(promote({ shape: slideShape, text: 'Slide two unique' })).not.toBeNull();
+            });
+
+            test('should reject text covered by another element when the document can hit test', () => {
+                const cover = contentEl.querySelector('.active') as HTMLElement;
+                (contentEl.querySelectorAll('.slide')[1] as HTMLElement).style.opacity = '1';
+                document.elementFromPoint = jest.fn().mockReturnValue(cover);
+
+                try {
+                    expect(promote({ shape: slideShape, text: 'Slide two unique' })).toBeNull();
+                } finally {
+                    delete (document as Partial<Document>).elementFromPoint;
+                }
+            });
+        });
+
+        test('should return null when the content has no size', () => {
+            jest.spyOn(contentEl, 'getBoundingClientRect').mockReturnValue({ height: 0, width: 0 } as DOMRect);
+
+            expect(promote(getRequest())).toBeNull();
+        });
+
+        describe('painted text', () => {
+            const withHit = (hit: Element | null, run: () => void): void => {
+                document.elementFromPoint = jest.fn().mockReturnValue(hit);
+
+                try {
+                    run();
+                } finally {
+                    delete (document as Partial<Document>).elementFromPoint;
+                }
+            };
+
+            test('should return null when a fragment between visible endpoints is transparent', () => {
+                (contentEl.querySelector('b') as HTMLElement).style.opacity = '0';
+
+                expect(promote(getRequest())).toBeNull();
+            });
+
+            const withCheckVisibility = (run: () => void): void => {
+                const { checkVisibility } = Element.prototype;
+                Element.prototype.checkVisibility = function check(this: Element, options?: CheckVisibilityOptions) {
+                    const style = window.getComputedStyle(this);
+                    return (
+                        style.display !== 'contents' &&
+                        !(options?.checkVisibilityCSS && style.visibility === 'hidden') &&
+                        !(options?.checkOpacity && parseFloat(style.opacity) === 0)
+                    );
+                };
+
+                try {
+                    run();
+                } finally {
+                    if (checkVisibility) {
+                        Element.prototype.checkVisibility = checkVisibility;
+                    } else {
+                        delete (Element.prototype as Partial<Element>).checkVisibility;
+                    }
+                }
+            };
+
+            test('should accept text under a display: contents parent that has no box of its own', () => {
+                (contentEl.querySelector('b') as HTMLElement).style.display = 'contents';
+
+                withCheckVisibility(() => {
+                    expect(promote(getRequest({ text: 'beta' }))).not.toBeNull();
+                });
+            });
+
+            test('should accept display: contents text that is visible inside a hidden box', () => {
+                (contentEl.querySelector('p') as HTMLElement).style.visibility = 'hidden';
+                Object.assign((contentEl.querySelector('b') as HTMLElement).style, {
+                    display: 'contents',
+                    visibility: 'visible',
+                });
+
+                withCheckVisibility(() => {
+                    expect(promote(getRequest({ text: 'beta' }))).not.toBeNull();
+                });
+            });
+
+            test.each([
+                ['hidden', { visibility: 'hidden' }],
+                ['transparent', { opacity: '0' }],
+            ])('should return null for display: contents text inside a %s box', (name, style) => {
+                Object.assign((contentEl.querySelector('p') as HTMLElement).style, style);
+                (contentEl.querySelector('b') as HTMLElement).style.display = 'contents';
+
+                withCheckVisibility(() => {
+                    expect(promote(getRequest({ text: 'beta' }))).toBeNull();
+                });
+            });
+
+            describe('with skipped contents', () => {
+                const withContentVisibility = (el: Element, value: string, run: () => void): void => {
+                    const getComputedStyle = window.getComputedStyle.bind(window);
+                    jest.spyOn(window, 'getComputedStyle').mockImplementation(target => {
+                        const style = getComputedStyle(target);
+
+                        if (target === el) {
+                            const getPropertyValue = style.getPropertyValue.bind(style);
+                            jest.spyOn(style, 'getPropertyValue').mockImplementation(name =>
+                                name === 'content-visibility' ? value : getPropertyValue(name),
+                            );
+                        }
+
+                        return style;
+                    });
+                    run();
+                };
+
+                test('should return null when a fragment between visible endpoints has skipped contents', () => {
+                    const middle = contentEl.querySelector('b') as HTMLElement;
+
+                    withContentVisibility(middle, 'hidden', () => {
+                        expect(promote(getRequest())).toBeNull();
+                    });
+                });
+
+                test('should accept contents that are not skipped', () => {
+                    const middle = contentEl.querySelector('b') as HTMLElement;
+
+                    withContentVisibility(middle, 'auto', () => {
+                        expect(promote(getRequest())).not.toBeNull();
+                    });
+                });
+
+                test('should ignore content-visibility on a display: contents element', () => {
+                    const middle = contentEl.querySelector('b') as HTMLElement;
+                    middle.style.display = 'contents';
+
+                    withContentVisibility(middle, 'hidden', () => {
+                        expect(promote(getRequest())).not.toBeNull();
+                    });
+                });
+            });
+
+            test('should return null when a descendant without the selected text covers it', () => {
+                const paragraph = contentEl.querySelector('p') as HTMLElement;
+                const cover = document.createElement('span');
+                paragraph.appendChild(cover);
+
+                withHit(cover, () => {
+                    expect(promote(getRequest())).toBeNull();
+                });
+            });
+
+            test('should accept a hit on the element that holds the text', () => {
+                withHit(contentEl.querySelector('b'), () => {
+                    expect(promote(getRequest({ text: 'beta' }))).not.toBeNull();
+                });
+            });
+
+            test('should accept an ancestor hit for text that excludes itself from pointer hit testing', () => {
+                contentEl.innerHTML = `
+                    <p data-top="100"><span style="pointer-events: none">Alpha betagamma</span></p>
+                    <div class="ba-PopupPortal"><span>Alpha betagamma</span></div>
+                `;
+
+                withHit(contentEl.querySelector('p'), () => {
+                    expect(promote(getRequest())).not.toBeNull();
+                });
+            });
+
+            test('should return null for display: none text when checkVisibility is unavailable', () => {
+                (contentEl.querySelector('b') as HTMLElement).style.display = 'none';
+
+                expect(promote(getRequest())).toBeNull();
+            });
+
+            test('should return null when a clipped element lets an ancestor take the hit', () => {
+                withHit(contentEl, () => {
+                    expect(promote(getRequest())).toBeNull();
+                });
+            });
+
+            test('should return null when an overlay holding one fragment covers another', () => {
+                contentEl.innerHTML = `
+                    <div class="overlay" data-top="100">Alpha </div><p data-top="300">betagamma</p>
+                    <div class="ba-PopupPortal"><span>Alpha betagamma</span></div>
+                `;
+
+                withHit(contentEl.querySelector('.overlay'), () => {
+                    expect(promote(getRequest())).toBeNull();
+                });
+            });
+
+            test('should accept each fragment hit on its own element', () => {
+                contentEl.innerHTML = `
+                    <div data-top="100">Alpha </div><p data-top="300">betagamma</p>
+                    <div class="ba-PopupPortal"><span>Alpha betagamma</span></div>
+                `;
+                document.elementFromPoint = jest.fn((x: number, y: number) =>
+                    contentEl.querySelector(y < 200 ? 'div' : 'p'),
+                );
+
+                try {
+                    expect(promote(getRequest())).not.toBeNull();
+                } finally {
+                    delete (document as Partial<Document>).elementFromPoint;
+                }
+            });
         });
     });
 
