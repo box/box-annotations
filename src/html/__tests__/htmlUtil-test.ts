@@ -487,6 +487,14 @@ describe('html/htmlUtil', () => {
             const firstLine = { bottom: 120, height: 20, left: 100, right: 300, top: 100, width: 200, x: 100, y: 100 };
             const secondLine = { ...firstLine, bottom: 160, top: 140, y: 140 };
             const paragraph = (): HTMLElement => contentEl.querySelector('p') as HTMLElement;
+
+            beforeEach(() => {
+                contentEl.innerHTML = `
+                    <p data-top="100">Alpha betagamma</p>
+                    <div class="ba-PopupPortal"><span>Alpha betagamma</span></div>
+                `;
+            });
+
             const withLines = (cover: Element, run: () => void): void => {
                 jest.spyOn(Range.prototype, 'getClientRects').mockReturnValue([
                     firstLine,
@@ -544,6 +552,20 @@ describe('html/htmlUtil', () => {
 
             test('should return null when the position matches neither occurrence', () => {
                 expect(promote({ shape: { ...repeated, x: 13 }, text: 'delta' })).toBeNull();
+            });
+
+            test('should return null when another occurrence shares the origin at a different size', () => {
+                contentEl.innerHTML = '<p data-top="300">delta</p><p data-top="300">delta</p>';
+                jest.spyOn(Range.prototype, 'getClientRects').mockImplementation(function getClientRects(this: Range) {
+                    const rect = { bottom: 320, height: 20, left: 100, top: 300, x: 100, y: 300 };
+                    const isFirst = this.startContainer === contentEl.firstElementChild?.firstChild;
+
+                    return [
+                        { ...rect, right: isFirst ? 400 : 300, width: isFirst ? 300 : 200 },
+                    ] as unknown as DOMRectList;
+                });
+
+                expect(promote({ shape: { ...repeated, width: 20 }, text: 'delta' }, 1)).toBeNull();
             });
 
             test('should return null when two occurrences share the position', () => {
@@ -770,13 +792,43 @@ describe('html/htmlUtil', () => {
                 });
             });
 
-            test.each([
-                ['an element that renders part of the selection', 'b'],
-                ['the element that holds the selection', 'p'],
-            ])('should accept a hit on %s', (name, selector) => {
-                withHit(contentEl.querySelector(selector), () => {
-                    expect(promote(getRequest())).not.toBeNull();
+            test('should accept a hit on the element that holds the text', () => {
+                withHit(contentEl.querySelector('b'), () => {
+                    expect(promote(getRequest({ text: 'beta' }))).not.toBeNull();
                 });
+            });
+
+            test('should return null when a clipped element lets an ancestor take the hit', () => {
+                withHit(contentEl, () => {
+                    expect(promote(getRequest())).toBeNull();
+                });
+            });
+
+            test('should return null when an overlay holding one fragment covers another', () => {
+                contentEl.innerHTML = `
+                    <div class="overlay" data-top="100">Alpha </div><p data-top="300">betagamma</p>
+                    <div class="ba-PopupPortal"><span>Alpha betagamma</span></div>
+                `;
+
+                withHit(contentEl.querySelector('.overlay'), () => {
+                    expect(promote(getRequest())).toBeNull();
+                });
+            });
+
+            test('should accept each fragment hit on its own element', () => {
+                contentEl.innerHTML = `
+                    <div data-top="100">Alpha </div><p data-top="300">betagamma</p>
+                    <div class="ba-PopupPortal"><span>Alpha betagamma</span></div>
+                `;
+                document.elementFromPoint = jest.fn((x: number, y: number) =>
+                    contentEl.querySelector(y < 200 ? 'div' : 'p'),
+                );
+
+                try {
+                    expect(promote(getRequest())).not.toBeNull();
+                } finally {
+                    delete (document as Partial<Document>).elementFromPoint;
+                }
             });
         });
     });

@@ -147,6 +147,8 @@ const PROMOTE_SHAPE_TOLERANCE_PX = 8;
 
 const PROMOTE_SHAPE_EPSILON_PX = 1e-6;
 
+const PROMOTE_ORIGIN_TIE_PX = 1;
+
 const isFiniteIn = (value: unknown, min: number, max: number): value is number =>
     typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 
@@ -216,7 +218,7 @@ const isElementPainted = (el: Element, view: Window): boolean => {
     return true;
 };
 
-const isRangeVisible = (range: Range, rects: Shape[], excludeEl?: HTMLElement | null): boolean => {
+const isRangeVisible = (range: Range, excludeEl?: HTMLElement | null): boolean => {
     const doc = range.startContainer.ownerDocument;
     const view = doc?.defaultView;
 
@@ -224,6 +226,7 @@ const isRangeVisible = (range: Range, rects: Shape[], excludeEl?: HTMLElement | 
         return false;
     }
 
+    const { endContainer, endOffset, startContainer, startOffset } = range;
     const textNodes = getSelectedTextNodes(range);
     const elements = new Set(textNodes.map(node => node.parentElement));
 
@@ -231,17 +234,30 @@ const isRangeVisible = (range: Range, rects: Shape[], excludeEl?: HTMLElement | 
         return false;
     }
 
-    return rects.every(rect => {
-        const hit =
-            typeof doc.elementFromPoint === 'function'
-                ? doc.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
-                : null;
+    if (typeof doc.elementFromPoint !== 'function') {
+        return true;
+    }
 
-        if (!hit || excludeEl?.contains(hit) || view.getComputedStyle(hit).pointerEvents === 'none') {
-            return true;
-        }
+    return textNodes.every(node => {
+        const boxEl = getBoxElement(node.parentElement as Element, view);
+        const nodeRange = doc.createRange();
 
-        return textNodes.some(node => hit.contains(node));
+        nodeRange.setStart(node, node === startContainer ? startOffset : 0);
+        nodeRange.setEnd(node, node === endContainer ? endOffset : node.data.length);
+
+        return Array.from(nodeRange.getClientRects()).every(rect => {
+            if (!rect.width || !rect.height) {
+                return true;
+            }
+
+            const hit = doc.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+
+            if (!hit || excludeEl?.contains(hit) || view.getComputedStyle(hit).pointerEvents === 'none') {
+                return true;
+            }
+
+            return hit.contains(node) && !!boxEl?.contains(hit);
+        });
     });
 };
 
@@ -283,29 +299,37 @@ export const getPromotionShapes = (
         isNear(rect.y, contentShape.y + (shape.y * contentShape.height) / 100) &&
         isNear(rect.width, (shape.width * contentShape.width) / 100) &&
         isNear(rect.height, (shape.height * contentShape.height) / 100);
-    let match: { index: number; range: Range; rects: Shape[] } | null = null;
+    const origins: Shape[] = [];
+    let match: { first: Shape; index: number; range: Range; rects: Shape[] } | null = null;
 
     for (let index = fullText.indexOf(text); index !== -1; index = fullText.indexOf(text, index + 1)) {
         const range = toRange(nodes, index, index + text.length);
         const rects = range ? Array.from(range.getClientRects(), getShape) : [];
         const first = rects.find(rect => rect.width && rect.height);
 
+        if (first && range?.toString() === text) {
+            origins.push(first);
+        }
+
         if (range && first && isPositionMatch(first) && range.toString() === text) {
             if (match) {
                 return null;
             }
-            match = { index, range, rects };
+            match = { first, index, range, rects };
         }
     }
 
-    if (
-        !match ||
-        !isRangeVisible(
-            match.range,
-            match.rects.filter(rect => rect.width && rect.height),
-            excludeEl,
-        )
-    ) {
+    // The saved-highlight reader ranks occurrences by origin alone, so another occurrence at the same origin could be read back instead
+    const { first: chosen } = match ?? {};
+    const isOriginShared =
+        !!chosen &&
+        origins.filter(
+            origin =>
+                Math.abs(origin.x - chosen.x) <= PROMOTE_ORIGIN_TIE_PX &&
+                Math.abs(origin.y - chosen.y) <= PROMOTE_ORIGIN_TIE_PX,
+        ).length > 1;
+
+    if (!match || isOriginShared || !isRangeVisible(match.range, excludeEl)) {
         return null;
     }
 
