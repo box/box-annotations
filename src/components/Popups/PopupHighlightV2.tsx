@@ -8,7 +8,7 @@ import messages from './messages';
 import PopupBase from './PopupBase';
 import PopupToolbar from './PopupToolbar';
 import useOutsideEvent from '../../common/useOutsideEvent';
-import { Box, choosePlacement, Placement, POPUP_OFFSET } from './popupPlacement';
+import { Box, choosePlacement, POPUP_OFFSET } from './popupPlacement';
 import { clientBoundingRect, Options } from './Popper';
 import { Shape } from '../../@types/model';
 import './PopupHighlightV2.scss';
@@ -109,7 +109,6 @@ export default function PopupHighlightV2({
     const intl = useIntl();
     const toolbarRef = React.useRef<HTMLDivElement>(null);
     const { height, width, x, y } = shape;
-    const [placement, setPlacement] = React.useState<Placement>('bottom');
     const isMeasured = !!boundary || !!avoid;
     const popperOptions = React.useMemo<Partial<Options>>(() => {
         if (!isMeasured) {
@@ -128,28 +127,41 @@ export default function PopupHighlightV2({
                 {
                     name: 'measuredPlacement',
                     enabled: true,
-                    phase: 'afterWrite',
+                    phase: 'main',
+                    requiresIfExists: ['preventOverflow'],
                     fn: ({ state }) => {
-                        const popup = state.elements.popper.getBoundingClientRect();
+                        const popupOffsets = state.modifiersData.popperOffsets;
+
+                        if (!popupOffsets) {
+                            return;
+                        }
+
                         const referenceEl = state.elements.reference as Element;
                         const viewport = state.elements.popper.ownerDocument.documentElement;
+                        const referenceBox = getBox(referenceEl);
+                        const placement = choosePlacement({
+                            avoid: avoid ? getBox(avoid) : null,
+                            clip: boundary
+                                ? getClip(boundary)
+                                : { bottom: viewport.clientHeight, left: 0, right: viewport.clientWidth, top: 0 },
+                            popup: {
+                                height: state.rects.popper.height,
+                                left: referenceBox.left + popupOffsets.x - state.rects.reference.x,
+                                width: state.rects.popper.width,
+                            },
+                            reference: referenceBox,
+                        });
 
-                        setPlacement(
-                            choosePlacement({
-                                avoid: avoid ? getBox(avoid) : null,
-                                clip: boundary
-                                    ? getClip(boundary)
-                                    : { bottom: viewport.clientHeight, left: 0, right: viewport.clientWidth, top: 0 },
-                                popup: { height: popup.height, left: popup.left, width: popup.width },
-                                reference: getBox(referenceEl),
-                            }),
-                        );
+                        if (placement !== state.placement) {
+                            state.placement = placement;
+                            state.reset = true;
+                        }
                     },
                 },
             ],
-            placement,
+            placement: 'bottom',
         };
-    }, [avoid, boundary, isMeasured, placement]);
+    }, [avoid, boundary, isMeasured]);
 
     const reference = {
         getBoundingClientRect: () => clientBoundingRect(height, width, x, y),

@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import * as Popper from '../Popper';
 import PopupHighlightV2, { Props } from '../PopupHighlightV2';
 
@@ -87,26 +87,41 @@ describe('PopupHighlightV2', () => {
                 ({ bottom, height: bottom - top, left, right, top, width: right - left }) as DOMRect;
             const setup = (
                 props: Partial<Props>,
-            ): { run: (popup: DOMRect) => void; createPopper: jest.SpyInstance } => {
+            ): {
+                createPopper: jest.SpyInstance;
+                options?: Partial<Popper.Options>;
+                measure?: NonNullable<Popper.Options['modifiers']>[number];
+                run: (
+                    popup: { height: number; width: number },
+                    placement?: string,
+                ) => { placement: string; reset: boolean };
+            } => {
                 const createPopper = jest.spyOn(Popper, 'default');
                 renderPopup({ shape: { height: 20, width: 100, x: 200, y: 300 }, ...props });
 
-                const { modifiers = [] } = createPopper.mock.calls[0][2] ?? {};
-                const measure = modifiers.find(modifier => modifier.name === 'measuredPlacement');
-                const run = (popup: DOMRect): void => {
-                    measure?.fn?.({
-                        name: 'measuredPlacement',
-                        options: {},
-                        state: {
-                            elements: {
-                                popper: { getBoundingClientRect: () => popup, ownerDocument: document },
-                                reference: { getBoundingClientRect: () => getBox(300, 320, 200, 300) },
-                            },
+                const options = createPopper.mock.calls[0][2];
+                const measure = options?.modifiers?.find(modifier => modifier.name === 'measuredPlacement');
+                const run = (
+                    popup: { height: number; width: number },
+                    placement = 'bottom',
+                ): { placement: string; reset: boolean } => {
+                    const state = {
+                        elements: {
+                            popper: { ownerDocument: document },
+                            reference: { getBoundingClientRect: () => getBox(300, 320, 200, 300) },
                         },
-                    } as never);
+                        modifiersData: { popperOffsets: { x: 150, y: 328 } },
+                        placement,
+                        rects: { popper: popup, reference: { x: 200 } },
+                        reset: false,
+                    };
+
+                    measure?.fn?.({ name: 'measuredPlacement', options: {}, state } as never);
+
+                    return state;
                 };
 
-                return { createPopper, run };
+                return { createPopper, measure, options, run };
             };
             const boundaryEl = (): HTMLElement => {
                 const el = document.createElement('div');
@@ -124,14 +139,15 @@ describe('PopupHighlightV2', () => {
                 jest.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1000);
             });
 
+            afterEach(() => {
+                document.body.innerHTML = '';
+            });
+
             test('should start below the selection, bound the popup to the boundary and replace flip', () => {
-                const { createPopper } = setup({ boundary: boundaryEl() });
-                const options = createPopper.mock.calls[0][2];
+                const { options } = setup({ boundary: boundaryEl() });
 
                 expect(options).toMatchObject({ placement: 'bottom' });
-                expect(
-                    options?.modifiers?.filter((modifier: { name: string }) => modifier.name === 'preventOverflow'),
-                ).toHaveLength(1);
+                expect(options?.modifiers?.filter(modifier => modifier.name === 'preventOverflow')).toHaveLength(1);
                 expect(options?.modifiers).toEqual(
                     expect.arrayContaining([
                         { name: 'flip', enabled: false },
@@ -140,31 +156,53 @@ describe('PopupHighlightV2', () => {
                 );
             });
 
-            test('should keep the popup below when it fits and clears the avoided element', () => {
-                const { createPopper, run } = setup({ avoid: avoidEl(0, 60), boundary: boundaryEl() });
-
-                run(getBox(328, 368, 150, 350));
-
-                expect(createPopper).toHaveBeenCalledTimes(1);
-                expect(createPopper.mock.calls[0][2]).toMatchObject({ placement: 'bottom' });
-            });
-
             test.each([
+                ['the popup fits below and clears the avoided element', [0, 60], 40, 'bottom'],
                 ['the controls cover the area below the selection', [322, 420], 40, 'top'],
                 ['a tall popup does not fit below the boundary', undefined, 280, 'top'],
                 ['a short popup still fits below the boundary', undefined, 100, 'bottom'],
-            ])('should choose by the rendered size when %s', (name, avoidRange, height, expected) => {
-                const avoid = avoidRange ? avoidEl(avoidRange[0], avoidRange[1]) : undefined;
-                const { createPopper, run } = setup({ avoid, boundary: boundaryEl() });
-                const popper = createPopper.mock.results[0].value;
+            ])(
+                'should choose the side from the rendered size during the cycle when %s',
+                (name, avoidRange, height, expected) => {
+                    const avoid = avoidRange ? avoidEl(avoidRange[0], avoidRange[1]) : undefined;
+                    const { run } = setup({ avoid, boundary: boundaryEl() });
 
-                act(() => run(getBox(328, 328 + height, 150, 350)));
+                    const state = run({ height, width: 200 });
 
-                if (expected === 'top') {
-                    expect(popper.setOptions).toHaveBeenLastCalledWith(expect.objectContaining({ placement: 'top' }));
-                } else {
-                    expect(popper.setOptions).not.toHaveBeenCalled();
-                }
+                    expect(state.placement).toBe(expected);
+                    expect(state.reset).toBe(expected === 'top');
+                },
+            );
+
+            test('should run in the main phase so Popper recomputes before anything is written', () => {
+                const { measure } = setup({ avoid: avoidEl(322, 420), boundary: boundaryEl() });
+
+                expect(measure).toMatchObject({ phase: 'main', requiresIfExists: ['preventOverflow'] });
+            });
+
+            test('should not reset again once the chosen side is current', () => {
+                const { run } = setup({ avoid: avoidEl(322, 420), boundary: boundaryEl() });
+
+                const state = run({ height: 40, width: 200 }, 'top');
+
+                expect(state.placement).toBe('top');
+                expect(state.reset).toBe(false);
+            });
+
+            test('should move back below when the rendered size shrinks', () => {
+                const { run } = setup({ boundary: boundaryEl() });
+
+                expect(run({ height: 280, width: 200 }).placement).toBe('top');
+                expect(run({ height: 40, width: 200 }, 'top')).toMatchObject({ placement: 'bottom', reset: true });
+            });
+
+            test('should wait for the first offsets before choosing', () => {
+                const { measure } = setup({ boundary: boundaryEl() });
+                const state = { elements: {}, modifiersData: {}, placement: 'bottom', reset: false };
+
+                measure?.fn?.({ name: 'measuredPlacement', options: {}, state } as never);
+
+                expect(state).toMatchObject({ placement: 'bottom', reset: false });
             });
         });
 
