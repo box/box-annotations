@@ -8,16 +8,24 @@ import { fetchCollaboratorsAction, isCollaboratorFilterTooLong } from '../../sto
 import type { Token } from '../../@types';
 import type { AppThunkDispatch } from '../../store/types';
 
+export const UNMATCHED_MENTION_SEARCH_EXPIRY_MILLISECONDS = 60000;
+
 type MentionSearchScope = {
     apiHost: string;
     fileId: string;
     token: Token;
 };
 
-type EmptyMentionQueryTracker = {
-    clearEmptyMentionQuery: () => void;
+type UnmatchedMentionSearch = {
+    normalizedSearchTerm: string;
+    recordedAtMilliseconds: number;
+    scope: MentionSearchScope;
+};
+
+type UnmatchedMentionSearchTracker = {
+    clearUnmatchedMentionSearch: () => void;
     hasNoMatches: (scope: MentionSearchScope, searchTerm: string) => boolean;
-    recordEmptyMentionQuery: (scope: MentionSearchScope, searchTerm: string) => void;
+    recordUnmatchedMentionSearch: (scope: MentionSearchScope, searchTerm: string) => void;
 };
 
 type PendingMentionRequest = {
@@ -36,25 +44,26 @@ const isSameSearchScope = (firstScope: MentionSearchScope, secondScope: MentionS
     firstScope.fileId === secondScope.fileId &&
     firstScope.token === secondScope.token;
 
-const createEmptyMentionQueryTracker = (): EmptyMentionQueryTracker => {
-    let emptyMentionQuery: { normalizedSearchTerm: string; scope: MentionSearchScope } | null = null;
+const createUnmatchedMentionSearchTracker = (): UnmatchedMentionSearchTracker => {
+    let unmatchedMentionSearch: UnmatchedMentionSearch | null = null;
 
     return {
-        clearEmptyMentionQuery: () => {
-            emptyMentionQuery = null;
+        clearUnmatchedMentionSearch: () => {
+            unmatchedMentionSearch = null;
         },
-        // Skips terms that extend one with no matches. filter_term matches prefixes and ignores case,
-        // so a longer term cannot match either.
+        // Skips terms that extend one with no matches, since filter_term matches prefixes and ignores case.
+        // The skip expires because someone can be added to the file while the popup is open.
         hasNoMatches: (scope: MentionSearchScope, searchTerm: string) =>
-            emptyMentionQuery !== null &&
-            isSameSearchScope(emptyMentionQuery.scope, scope) &&
-            searchTerm.toLowerCase().startsWith(emptyMentionQuery.normalizedSearchTerm),
-        recordEmptyMentionQuery: (scope: MentionSearchScope, searchTerm: string) => {
+            unmatchedMentionSearch !== null &&
+            Date.now() - unmatchedMentionSearch.recordedAtMilliseconds < UNMATCHED_MENTION_SEARCH_EXPIRY_MILLISECONDS &&
+            isSameSearchScope(unmatchedMentionSearch.scope, scope) &&
+            searchTerm.toLowerCase().startsWith(unmatchedMentionSearch.normalizedSearchTerm),
+        recordUnmatchedMentionSearch: (scope: MentionSearchScope, searchTerm: string) => {
             const normalizedSearchTerm = searchTerm.toLowerCase();
             if (scope.fileId.length === 0 || normalizedSearchTerm.length === 0) {
                 return;
             }
-            emptyMentionQuery = { normalizedSearchTerm, scope };
+            unmatchedMentionSearch = { normalizedSearchTerm, recordedAtMilliseconds: Date.now(), scope };
         },
     };
 };
@@ -65,31 +74,31 @@ const useMentionCollaboratorSearch = ({
     fileId,
     token,
 }: UseMentionCollaboratorSearchOptions): ((searchTerm: string) => Promise<UserContactType[]>) => {
-    const [emptyMentionQueryTracker] = React.useState(createEmptyMentionQueryTracker);
+    const [unmatchedMentionSearchTracker] = React.useState(createUnmatchedMentionSearchTracker);
     const scopeRef = React.useRef({ apiHost, fileId, token });
     scopeRef.current = { apiHost, fileId, token };
-    const latestRequestPromiseRef = React.useRef<Promise<UserContactType[]> | null>(null);
-    const mentionRequestIdRef = React.useRef(0);
+    const latestSearchPromiseRef = React.useRef<Promise<UserContactType[]> | null>(null);
+    const latestMentionSearchIdRef = React.useRef(0);
     const pendingMentionRequestRef = React.useRef<PendingMentionRequest | null>(null);
 
     React.useEffect(() => {
-        emptyMentionQueryTracker.clearEmptyMentionQuery();
-        mentionRequestIdRef.current += 1;
-        latestRequestPromiseRef.current = null;
+        unmatchedMentionSearchTracker.clearUnmatchedMentionSearch();
+        latestMentionSearchIdRef.current += 1;
+        latestSearchPromiseRef.current = null;
         pendingMentionRequestRef.current?.abort?.();
         pendingMentionRequestRef.current = null;
         return () => {
-            mentionRequestIdRef.current += 1;
-            latestRequestPromiseRef.current = null;
+            latestMentionSearchIdRef.current += 1;
+            latestSearchPromiseRef.current = null;
             pendingMentionRequestRef.current?.abort?.();
             pendingMentionRequestRef.current = null;
         };
-    }, [apiHost, emptyMentionQueryTracker, fileId, token]);
+    }, [apiHost, fileId, token, unmatchedMentionSearchTracker]);
 
     return React.useCallback(
         (searchTerm: string): Promise<UserContactType[]> => {
-            mentionRequestIdRef.current += 1;
-            const mentionRequestId = mentionRequestIdRef.current;
+            latestMentionSearchIdRef.current += 1;
+            const mentionSearchId = latestMentionSearchIdRef.current;
             pendingMentionRequestRef.current?.abort?.();
             pendingMentionRequestRef.current = null;
 
@@ -104,7 +113,7 @@ const useMentionCollaboratorSearch = ({
                     token,
                 };
 
-                if (emptyMentionQueryTracker.hasNoMatches(searchScope, searchTerm)) {
+                if (unmatchedMentionSearchTracker.hasNoMatches(searchScope, searchTerm)) {
                     return [];
                 }
 
@@ -114,8 +123,8 @@ const useMentionCollaboratorSearch = ({
                 try {
                     collaboratorsAction = await collaboratorsRequest;
                 } catch (error) {
-                    if (mentionRequestId !== mentionRequestIdRef.current) {
-                        return latestRequestPromiseRef.current ?? [];
+                    if (mentionSearchId !== latestMentionSearchIdRef.current) {
+                        return latestSearchPromiseRef.current ?? [];
                     }
                     throw error;
                 } finally {
@@ -135,8 +144,8 @@ const useMentionCollaboratorSearch = ({
 
                 // Superseded searches settle with the newest search's matches, because the selector shows
                 // its no-results message for any empty array, even while a newer search is loading.
-                if (mentionRequestId !== mentionRequestIdRef.current) {
-                    return latestRequestPromiseRef.current ?? [];
+                if (mentionSearchId !== latestMentionSearchIdRef.current) {
+                    return latestSearchPromiseRef.current ?? [];
                 }
 
                 if (fetchCollaboratorsAction.fulfilled.match(collaboratorsAction)) {
@@ -145,21 +154,21 @@ const useMentionCollaboratorSearch = ({
                         return [];
                     }
                     if (collaboratorEntries.length === 0) {
-                        emptyMentionQueryTracker.recordEmptyMentionQuery(searchScope, searchTerm);
+                        unmatchedMentionSearchTracker.recordUnmatchedMentionSearch(searchScope, searchTerm);
                         return [];
                     }
 
-                    emptyMentionQueryTracker.clearEmptyMentionQuery();
+                    unmatchedMentionSearchTracker.clearUnmatchedMentionSearch();
                     return collaboratorEntries.map(collaboratorToUserContact);
                 }
 
                 return [];
             })();
 
-            latestRequestPromiseRef.current = searchPromise;
+            latestSearchPromiseRef.current = searchPromise;
             return searchPromise;
         },
-        [apiHost, dispatch, emptyMentionQueryTracker, fileId, token],
+        [apiHost, dispatch, fileId, token, unmatchedMentionSearchTracker],
     );
 };
 

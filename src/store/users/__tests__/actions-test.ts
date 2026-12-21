@@ -132,7 +132,7 @@ describe('store/users/actions', () => {
             });
         });
 
-        test('should return empty entries without calling the API for 101 multi-byte code points', async () => {
+        test('should return empty entries without calling the API for 101 emoji code points', async () => {
             const { api, getCollaboratorsAPI } = createMockApi();
             const overLengthEmojiSearchTerm = '😀'.repeat(MAXIMUM_COLLABORATOR_FILTER_LENGTH + 1);
 

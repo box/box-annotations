@@ -1,10 +1,9 @@
 import { renderHook } from '@testing-library/react';
 
-import useMentionCollaboratorSearch from '../useMentionCollaboratorSearch';
+import useMentionCollaboratorSearch, { UNMATCHED_MENTION_SEARCH_EXPIRY_MILLISECONDS } from '../useMentionCollaboratorSearch';
 import { fetchCollaboratorsAction, MAXIMUM_COLLABORATOR_FILTER_LENGTH } from '../../../store/users/actions';
 
 import type { Collaborator } from '../../../@types';
-import type { APICollection } from '../../../api';
 import type { UseMentionCollaboratorSearchOptions } from '../useMentionCollaboratorSearch';
 
 jest.mock('@box/threaded-annotations', () => ({
@@ -17,12 +16,13 @@ jest.mock('../../../store/users/actions', () => {
         ...actualActions,
         fetchCollaboratorsAction: Object.assign(jest.fn(), {
             fulfilled: actualActions.fetchCollaboratorsAction.fulfilled,
+            rejected: actualActions.fetchCollaboratorsAction.rejected,
         }),
     };
 });
 
-type FulfilledCollaboratorsAction = { payload: APICollection<Collaborator>; type: string };
-type RejectedCollaboratorsAction = { error: { message: string }; meta: { aborted: boolean }; type: string };
+type FulfilledCollaboratorsAction = ReturnType<typeof fetchCollaboratorsAction.fulfilled>;
+type RejectedCollaboratorsAction = ReturnType<typeof fetchCollaboratorsAction.rejected>;
 type CollaboratorsAction = FulfilledCollaboratorsAction | RejectedCollaboratorsAction;
 
 type PendingRequest = {
@@ -48,16 +48,18 @@ describe('useMentionCollaboratorSearch', () => {
         name: 'Alice',
     };
 
-    const createFulfilledAction = (entries: Collaborator[]): FulfilledCollaboratorsAction => ({
-        payload: { entries, limit: 25, next_marker: null, previous_marker: null },
-        type: 'FETCH_COLLABORATORS/fulfilled',
-    });
+    const createFulfilledAction = (entries: Collaborator[]): FulfilledCollaboratorsAction =>
+        fetchCollaboratorsAction.fulfilled(
+            { entries, limit: 25, next_marker: null, previous_marker: null },
+            'request-1',
+            'alice',
+        );
 
-    const createRejectedAction = (isAborted: boolean): RejectedCollaboratorsAction => ({
-        error: { message: isAborted ? 'Aborted' : 'Network error' },
-        meta: { aborted: isAborted },
-        type: 'FETCH_COLLABORATORS/rejected',
-    });
+    const createRejectedAction = (isAborted: boolean): RejectedCollaboratorsAction => {
+        const requestError = new Error(isAborted ? 'Aborted' : 'Network error');
+        requestError.name = isAborted ? 'AbortError' : 'Error';
+        return fetchCollaboratorsAction.rejected(requestError, 'request-1', 'alice');
+    };
 
     const createPendingRequest = (): PendingRequest => {
         let resolveRequest: (action: CollaboratorsAction) => void = () => undefined;
@@ -140,7 +142,7 @@ describe('useMentionCollaboratorSearch', () => {
         });
     });
 
-    describe('empty mention queries', () => {
+    describe('unmatched searches', () => {
         test('should skip longer search terms case-insensitively after a search returns no matches', async () => {
             mockDispatch.mockResolvedValueOnce(createFulfilledAction([]));
             const { searchCollaborators } = renderSearchHook();
@@ -162,7 +164,7 @@ describe('useMentionCollaboratorSearch', () => {
             await expect(searchCollaborators('alice')).resolves.toHaveLength(1);
         });
 
-        test('should fetch a shorter search term and forget the empty query once it matches', async () => {
+        test('should fetch a shorter search term and forget the unmatched search once it matches', async () => {
             mockDispatch
                 .mockResolvedValueOnce(createFulfilledAction([]))
                 .mockResolvedValueOnce(createFulfilledAction([mockCollaborator]))
@@ -174,7 +176,7 @@ describe('useMentionCollaboratorSearch', () => {
             await expect(searchCollaborators('alix')).resolves.toHaveLength(1);
         });
 
-        test('should widen the empty query when a shorter search term also returns no matches', async () => {
+        test('should widen the unmatched search when a shorter search term also returns no matches', async () => {
             mockDispatch.mockResolvedValue(createFulfilledAction([]));
             const { searchCollaborators } = renderSearchHook();
 
@@ -183,6 +185,29 @@ describe('useMentionCollaboratorSearch', () => {
             await expect(searchCollaborators('nothing')).resolves.toEqual([]);
 
             expect(fetchCollaboratorsAction).toHaveBeenCalledTimes(2);
+        });
+
+        test('should fetch a repeated search term once the unmatched search expires', async () => {
+            const recordedAtMilliseconds = 1000;
+            const dateNowSpy = jest.spyOn(Date, 'now').mockReturnValue(recordedAtMilliseconds);
+            mockDispatch
+                .mockResolvedValueOnce(createFulfilledAction([]))
+                .mockResolvedValueOnce(createFulfilledAction([mockCollaborator]));
+            const { searchCollaborators } = renderSearchHook();
+
+            try {
+                await expect(searchCollaborators('alice')).resolves.toEqual([]);
+
+                dateNowSpy.mockReturnValue(recordedAtMilliseconds + UNMATCHED_MENTION_SEARCH_EXPIRY_MILLISECONDS - 1);
+                await expect(searchCollaborators('alice')).resolves.toEqual([]);
+                expect(fetchCollaboratorsAction).toHaveBeenCalledTimes(1);
+
+                dateNowSpy.mockReturnValue(recordedAtMilliseconds + UNMATCHED_MENTION_SEARCH_EXPIRY_MILLISECONDS);
+                await expect(searchCollaborators('alice')).resolves.toHaveLength(1);
+                expect(fetchCollaboratorsAction).toHaveBeenCalledTimes(2);
+            } finally {
+                dateNowSpy.mockRestore();
+            }
         });
 
         test.each([
@@ -203,7 +228,7 @@ describe('useMentionCollaboratorSearch', () => {
             ['apiHost', { apiHost: 'https://api.example.com' }],
             ['fileId', { fileId: '67890' }],
             ['token', { token: 'updated-token' }],
-        ])('should forget the empty query when %s changes', async (_optionName, nextOptions) => {
+        ])('should forget the unmatched search when %s changes', async (_optionName, nextOptions) => {
             mockDispatch
                 .mockResolvedValueOnce(createFulfilledAction([]))
                 .mockResolvedValueOnce(createFulfilledAction([mockCollaborator]));
@@ -254,7 +279,7 @@ describe('useMentionCollaboratorSearch', () => {
             await expect(earlierSearch).resolves.toEqual(await newerSearch);
         });
 
-        test('should keep the newer empty query when an earlier search matches late', async () => {
+        test('should keep the newer unmatched search when an earlier search matches late', async () => {
             const earlierRequest = createPendingRequest();
             mockDispatch
                 .mockReturnValueOnce(earlierRequest.request)
