@@ -4,9 +4,32 @@ import { AppThunkAPI } from '../types';
 import { Collaborator } from '../../@types';
 import { getFileId } from '../options';
 
+// Skips searches that cannot match: no user name or email has more Unicode code points than this.
+// Group names can be longer, so the limit only holds while include_groups is false.
+export const MAXIMUM_COLLABORATOR_FILTER_LENGTH = 100;
+
+export const isCollaboratorFilterTooLong = (searchString: string): boolean => {
+    if (searchString.length <= MAXIMUM_COLLABORATOR_FILTER_LENGTH) {
+        return false;
+    }
+    if (searchString.length > MAXIMUM_COLLABORATOR_FILTER_LENGTH * 2) {
+        return true;
+    }
+    return Array.from(searchString).length > MAXIMUM_COLLABORATOR_FILTER_LENGTH;
+};
+
 export const fetchCollaboratorsAction = createAsyncThunk<APICollection<Collaborator>, string, AppThunkAPI>(
     'FETCH_COLLABORATORS',
     async (searchString = '', { extra, getState, signal }) => {
+        if (isCollaboratorFilterTooLong(searchString)) {
+            return {
+                entries: [],
+                limit: 0,
+                next_marker: null,
+                previous_marker: null,
+            };
+        }
+
         // Create a new client for each request
         const client = extra.api.getCollaboratorsAPI();
         const state = getState();
