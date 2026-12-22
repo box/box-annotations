@@ -1,3 +1,8 @@
+## <small>5.3.1-beta.13 (2026-12-22)</small>
+
+* feat(html): Share the PDF highlight popup with HTML viewers (#853) ([e5499a2](https://github.com/box/box-annotations/commit/e5499a2)), closes [#853](https://github.com/box/box-annotations/issues/853)
+* fix(mentions): skip collaborator searches that cannot return matches (#854) ([34db697](https://github.com/box/box-annotations/commit/34db697)), closes [#854](https://github.com/box/box-annotations/issues/854)
+
 ## <small>5.3.1-beta.12 (2026-12-18)</small>
 
 * fix(html): measure content shape fresh when creating highlight shapes (#851) ([017e88b](https://github.com/box/box-annotations/commit/017e88b)), closes [#851](https://github.com/box/box-annotations/issues/851)
