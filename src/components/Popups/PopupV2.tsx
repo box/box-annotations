@@ -17,7 +17,7 @@ import type { FetchedAvatarUrls, UserContactType } from '@box/user-selector';
 import type { JSONContent } from '@tiptap/core';
 import FocusTrap from 'box-ui-elements/es/components/focus-trap/FocusTrap';
 
-import { annotationToMessages, collaboratorToUserContact } from '../../adapters/threadedAnnotationsAdapters';
+import { annotationToMessages } from '../../adapters/threadedAnnotationsAdapters';
 import AnnotationCallbacksContext from '../../common/AnnotationCallbacksContext';
 import useOutsideEvent from '../../common/useOutsideEvent';
 import {
@@ -31,13 +31,13 @@ import {
 } from '../../store/annotations/actions';
 import { getAnnotation } from '../../store/annotations/selectors';
 import { getApiHost, getFileId, getFileVersionId, getToken, isFeatureEnabled } from '../../store/options';
-import { fetchCollaboratorsAction } from '../../store/users/actions';
 
 import type { Token, TokenLiteral, TokenMap } from '../../@types';
 import type { AppState, AppThunkDispatch } from '../../store/types';
 
 import createPopper, { PopupReference } from './Popper';
 import type { Instance, Options } from './Popper';
+import useMentionCollaboratorSearch from './useMentionCollaboratorSearch';
 import messages from './messages';
 import './PopupV2.scss';
 
@@ -146,6 +146,7 @@ const PopupV2 = ({ annotationId, onCancel, onSubmit, popupPortalEl, reference }:
     const avatarCacheRef = React.useRef<Map<string, string>>(new Map());
     const credentialsRef = React.useRef({ apiHost, token });
     credentialsRef.current = { apiHost, token };
+    const fetchMentionUsers = useMentionCollaboratorSearch({ apiHost, dispatch, fileId, token });
 
     const getOrFetchAvatarBlob = React.useCallback(
         async (userId: string): Promise<string | null> => {
@@ -284,16 +285,10 @@ const PopupV2 = ({ annotationId, onCancel, onSubmit, popupPortalEl, reference }:
                 );
                 return urls;
             },
-            fetchUsers: async (query: string) => {
-                const action = await dispatch(fetchCollaboratorsAction(query));
-                if (fetchCollaboratorsAction.fulfilled.match(action)) {
-                    return action.payload.entries.map(collaboratorToUserContact);
-                }
-                return [];
-            },
+            fetchUsers: fetchMentionUsers,
             loadingAriaLabel: intl.formatMessage(messages.ariaLabelMentionLoading),
         }),
-        [dispatch, getOrFetchAvatarBlob, intl],
+        [fetchMentionUsers, getOrFetchAvatarBlob, intl],
     );
 
     const handlePost = React.useCallback(

@@ -6,6 +6,7 @@ import type { MentionContextData, ThreadedAnnotationsPropsV2 } from '@box/thread
 import type { JSONContent } from '@tiptap/core';
 import AnnotationCallbacksContext from '../../../common/AnnotationCallbacksContext';
 import PopupV2, { Props } from '../PopupV2';
+import useMentionCollaboratorSearch from '../useMentionCollaboratorSearch';
 import {
     createReplyAction,
     deleteReplyAction,
@@ -42,6 +43,7 @@ type MessageEditorProps = {
     isRichTextEnabled?: boolean;
     onChange?: (content: JSONContent | null) => void;
     onPost?: (content: JSONContent | null) => Promise<void>;
+    userSelectorProps?: ThreadedAnnotationsPropsV2['userSelectorProps'];
 };
 
 let lastMentionContextValue: MentionContextData = {};
@@ -95,13 +97,15 @@ jest.mock('../../../store/annotations/actions', () => ({
     updateReplyAction: jest.fn(),
 }));
 
-jest.mock('../../../store/users/actions', () => ({
-    fetchCollaboratorsAction: Object.assign(jest.fn(), {
-        fulfilled: { match: jest.fn().mockReturnValue(false) },
-    }),
+jest.mock('../useMentionCollaboratorSearch', () => ({
+    __esModule: true,
+    default: jest.fn(),
 }));
 
 const mockUseDispatch = useDispatch as jest.MockedFunction<typeof useDispatch>;
+const mockUseMentionCollaboratorSearch = useMentionCollaboratorSearch as jest.MockedFunction<
+    typeof useMentionCollaboratorSearch
+>;
 const mockUseSelector = useSelector as jest.MockedFunction<typeof useSelector>;
 
 type SelectorOverrides = {
@@ -670,5 +674,34 @@ describe('PopupV2', () => {
 
         expect(container.querySelector('.ba-PopupAnnotation')).toBeNull();
         expect(document.body.querySelector('.ba-PopupAnnotation')).toBeNull();
+    });
+
+    describe('mention search', () => {
+        test.each([
+            ['MessageEditorV2', undefined, () => lastMessageEditorProps],
+            ['ThreadedAnnotationsV2', 'annotation-1', () => lastThreadedAnnotationsProps],
+        ])('should pass the mention search callback to %s', async (_componentName, annotationId, getLastProps) => {
+            const fetchMentionUsers = jest.fn();
+            mockUseMentionCollaboratorSearch.mockReturnValue(fetchMentionUsers);
+            mockSelectorValues({ annotation: mockAnnotation });
+
+            render(
+                <PopupV2
+                    annotationId={annotationId}
+                    onSubmit={jest.fn()}
+                    popupPortalEl={makePortalEl()}
+                    reference={document.createElement('div')}
+                />,
+            );
+            await flushPromises();
+
+            expect(mockUseMentionCollaboratorSearch).toHaveBeenCalledWith({
+                apiHost: 'https://api.box.com',
+                dispatch: mockDispatch,
+                fileId: '12345',
+                token: 'test-token',
+            });
+            expect(getLastProps().userSelectorProps?.fetchUsers).toBe(fetchMentionUsers);
+        });
     });
 });
