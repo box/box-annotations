@@ -1,26 +1,39 @@
+import * as React from 'react';
+import * as ReactDOM from 'react-dom/client';
+import noop from 'lodash/noop';
 import BaseAnnotator, { ANNOTATION_CLASSES, Options } from '../common/BaseAnnotator';
 import DeselectManager from '../common/DeselectManager';
 import HtmlDrawingManager from './HtmlDrawingManager';
 import HtmlHighlightCreatorManager from './HtmlHighlightCreatorManager';
 import HtmlHighlightListener from './HtmlHighlightListener';
 import HtmlHighlightManager from './HtmlHighlightManager';
+import HtmlHighlightPopup from './HtmlHighlightPopup';
 import PopupManager from '../popup/PopupManager';
 import { centerDrawing, isDrawing } from '../drawing';
 import { centerHighlight, isHighlight } from '../highlight';
 import { centerRegion, isRegion, RegionCreationManager, RegionManager } from '../region';
-import { Event } from '../@types';
+import { Event, PERMISSIONS, Shape } from '../@types';
 import {
+    CreatorStatus,
     fetchAnnotationsAction,
     getAnnotation,
     getAnnotationMode,
+    getCreatorStaged,
+    getCreatorStatus,
     getFileId,
     getIsCurrentFileVersion,
+    getPermissions,
     Mode,
     setActiveAnnotationIdAction,
+    setIsPromotingAction,
+    setStagedAction,
+    setStatusAction,
 } from '../store';
 import {
     getFrameOffset,
     getHighlightShapes,
+    getPromotionShapes,
+    PromotionContext,
     getScrollParent,
     getSelection,
     HTML_LOCATION,
@@ -37,6 +50,15 @@ const WHEEL_LINE_HEIGHT = 16;
 // Annotations fetches still in flight. Kept outside the instance because hydrate() runs in the base constructor,
 // before this class's fields are initialized.
 const pendingFetches = new WeakMap<HtmlAnnotator, Promise<void>>();
+
+export type HighlightPopupOptions = {
+    avoid?: HTMLElement;
+    boundary: HTMLElement;
+    container: HTMLElement;
+    onCancel: () => void;
+    onSubmit: () => void;
+    shape: Shape;
+};
 
 export type HtmlOptions = Options & {
     contentEl?: HTMLElement;
@@ -57,6 +79,8 @@ export default class HtmlAnnotator extends BaseAnnotator {
     contentDocument?: Document;
 
     highlightListener?: HtmlHighlightListener;
+
+    hideHighlightPopup?: () => void;
 
     isDestroyed = false;
 
@@ -93,6 +117,7 @@ export default class HtmlAnnotator extends BaseAnnotator {
             window.cancelAnimationFrame(this.updateRequestId);
         }
 
+        this.hideHighlightPopup?.();
         this.resizeObserver?.disconnect();
         this.contentDocument?.defaultView?.removeEventListener('resize', this.handleResize);
         this.contentDocument?.removeEventListener('scroll', this.handleScroll, { capture: true });
@@ -323,6 +348,105 @@ export default class HtmlAnnotator extends BaseAnnotator {
             document.addEventListener('scroll', this.handleScroll, { capture: true, passive: true });
             window.addEventListener('resize', this.handleResize);
         }
+    }
+
+    private canCreateHighlight(): boolean {
+        const permissions = getPermissions(this.store.getState());
+
+        return (
+            !this.isDestroyed &&
+            this.canCreate &&
+            permissions?.[PERMISSIONS.CAN_CREATE_ANNOTATIONS] === true &&
+            permissions?.can_download === true
+        );
+    }
+
+    public showHighlightPopup({
+        avoid,
+        boundary,
+        container,
+        onCancel,
+        onSubmit,
+        shape,
+    }: HighlightPopupOptions): () => void {
+        this.hideHighlightPopup?.();
+
+        const isShapeValid =
+            !!shape && [shape.x, shape.y, shape.width, shape.height].every(value => Number.isFinite(value));
+
+        if (
+            !this.canCreateHighlight() ||
+            !(container instanceof HTMLElement) ||
+            !(boundary instanceof HTMLElement) ||
+            (avoid !== undefined && !(avoid instanceof HTMLElement)) ||
+            !isShapeValid
+        ) {
+            return noop;
+        }
+
+        let root: ReactDOM.Root | null = ReactDOM.createRoot(container);
+        const hide = (): void => {
+            const current = root;
+            root = null;
+
+            if (this.hideHighlightPopup === hide) {
+                this.hideHighlightPopup = undefined;
+            }
+
+            current?.unmount();
+        };
+
+        root.render(
+            React.createElement(HtmlHighlightPopup, {
+                avoid,
+                boundary,
+                intl: this.intl,
+                onCancel: () => onCancel?.(),
+                onSubmit: () => onSubmit?.(),
+                shape,
+                store: this.store,
+                submitOnEnter: false,
+            }),
+        );
+        this.hideHighlightPopup = hide;
+
+        return hide;
+    }
+
+    public promoteSelection({
+        context,
+        shape,
+        text,
+    }: {
+        context: PromotionContext;
+        shape: Shape;
+        text: string;
+    }): boolean {
+        const contentEl = this.annotatedEl;
+        const state = this.store.getState();
+
+        if (
+            !this.canCreateHighlight() ||
+            !contentEl ||
+            !contentEl.ownerDocument.defaultView ||
+            !Array.from(this.managers).some(manager => manager instanceof HtmlHighlightManager) ||
+            getCreatorStaged(state) ||
+            getCreatorStatus(state) !== CreatorStatus.init
+        ) {
+            return false;
+        }
+
+        const shapes = getPromotionShapes(contentEl, { context, shape, text }, this.popupPortalEl);
+
+        if (!shapes) {
+            return false;
+        }
+
+        this.store.dispatch(setStagedAction({ location: HTML_LOCATION, shapes, text }));
+        this.store.dispatch(setStatusAction(CreatorStatus.staged));
+        this.store.dispatch(setIsPromotingAction(true));
+
+        return true;
     }
 
     public setContent({ container, contentEl }: { container: HTMLElement; contentEl?: HTMLElement }): void {
