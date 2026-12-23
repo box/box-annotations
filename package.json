@@ -66,7 +66,7 @@
         "@typescript-eslint/eslint-plugin": "^7.3.1",
         "@typescript-eslint/parser": "^7.3.1",
         "autoprefixer": "^10.4.19",
-        "axios": "^0.34.0",
+        "axios": "^0.36.0",
         "babel-jest": "^29.7.0",
         "babel-loader": "^9.2.1",
         "babel-plugin-istanbul": "^6.0.0",
@@ -139,7 +139,7 @@
         "@box/threaded-annotations": "^4.14.0",
         "@box/types": "^2.1.8",
         "@box/user-selector": "^2.1.35",
-        "axios": "^0.34.0"
+        "axios": "^0.36.0"
     },
     "scripts": {
         "build": "yarn setup && yarn build:prod:dist",
