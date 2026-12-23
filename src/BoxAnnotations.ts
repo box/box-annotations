@@ -78,7 +78,7 @@ const ANNOTATORS: Annotator[] = [
         TYPES: [Type.highlight, Type.region, Type.drawing],
         // Not box-content-preview's viewer names (its Markdown viewer is 'Markdown'), so only hosts that render the
         // content and pass it in get this annotator
-        VIEWERS: ['XplatHtml'],
+        VIEWERS: ['XplatHtml', 'XplatMarkdown'],
     },
 ];
 
