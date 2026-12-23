@@ -1,3 +1,7 @@
+## <small>5.3.1-beta.14 (2026-12-23)</small>
+
+* feat(html): register XplatMarkdown viewer (#848) ([6b477f1](https://github.com/box/box-annotations/commit/6b477f1)), closes [#848](https://github.com/box/box-annotations/issues/848)
+
 ## <small>5.3.1-beta.13 (2026-12-22)</small>
 
 * feat(html): Share the PDF highlight popup with HTML viewers (#853) ([e5499a2](https://github.com/box/box-annotations/commit/e5499a2)), closes [#853](https://github.com/box/box-annotations/issues/853)
