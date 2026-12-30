@@ -105,7 +105,7 @@ push_to_npm() {
     echo "---------------------------------------------------------"
     echo "Running npm publish for version" $VERSION
     echo "---------------------------------------------------------"
-    if npm publish; then
+    if npm publish --tag latest; then
         echo "--------------------------------------------------------"
         echo "Published version" $VERSION
         echo "--------------------------------------------------------"
